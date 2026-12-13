@@ -119,7 +119,7 @@ export class App {
       this.world.step();
       if (this.world.tick % this.sampleEvery === 0) this.tracker.sample(this.run, this.world, this.metricIds());
     }
-    this.msPerTick = 0.9 * this.msPerTick + 0.1 * ((performance.now() - t0) / n);
+    if (n > 0) this.msPerTick = 0.9 * this.msPerTick + 0.1 * ((performance.now() - t0) / n);
   }
 
   // ---- persistence -------------------------------------------------------
@@ -264,7 +264,16 @@ export class App {
     }
     const st = this.game.status?.(this.world) ?? [];
     clear(e.status).append(...st.map((s) => h('div', { class: 'dial' }, h('b', {}, s.value), h('i', {}, s.label))));
-    e.clock.textContent = `t ${fmt(this.world.tick * this.world.dt, 4)} · tick ${this.world.tick} · ${fmt(this.msPerTick, 2)} ms/tick · #${this.world.hash().slice(0, 8)}`;
+    // hashing the whole state can cost tens of ms in big worlds: refresh it at most 1% of the time
+    const now = performance.now();
+    if (now >= this.hashDue || this.hashWorld !== this.world || !this.playing) {
+      if (this.hashTick !== this.world.tick || this.hashWorld !== this.world) {
+        this.hashText = this.world.hash().slice(0, 8);
+        this.hashTick = this.world.tick; this.hashWorld = this.world;
+        this.hashDue = performance.now() + Math.max(1000, (performance.now() - now) * 100);
+      }
+    }
+    e.clock.textContent = `t ${fmt(this.world.tick * this.world.dt, 4)} · tick ${this.world.tick} · ${fmt(this.msPerTick, 2)} ms/tick · #${this.hashText}@${this.hashTick}`;
     // strip chart: each metric normalised to its own observed range; the numbers shown are raw
     const ids = this.metricIds().slice(0, 6);
     const curves = ids.map((id, i) => {
@@ -364,10 +373,13 @@ export class App {
       if (done < want) this.frac = 0;
     }
     if (this.rd && this.tissue && this.rd.steps < this.rd.target) {
-      const n = this.rd.sim.backend === 'webgpu' ? 200 : 24;
-      this.rd.sim.step(n);
+      // display-only pattern: on the CPU fallback it gets a 3 ms slice per frame
+      let n = 0;
+      if (this.rd.sim.backend === 'webgpu') { n = 200; this.rd.sim.step(n); }
+      else { const t0 = performance.now(); do { this.rd.sim.step(4); n += 4; } while (performance.now() - t0 < 3); }
+      const before = this.rd.steps;
       this.rd.steps += n;
-      if (this.rd.steps % 480 < n || this.rd.steps >= this.rd.target) void this.rd.sim.read().then((uv) => { this.tissue?.setPattern(this.rdEnabled ? uv : null, 96); this.skinAt = 0; });
+      if (Math.floor(this.rd.steps / 480) !== Math.floor(before / 480) || this.rd.steps >= this.rd.target) void this.rd.sim.read().then((uv) => { this.tissue?.setPattern(this.rdEnabled ? uv : null, 96); this.skinAt = 0; });
     }
     this.renderViews();
     if (this.tissue && this.tissue.options.skin && !this.skinBusy && now - this.skinAt > 350) {
@@ -386,4 +398,8 @@ export class App {
     requestAnimationFrame(() => this.frame());
   }
   private frac = 0;
+  private hashDue = 0;
+  private hashTick = -1;
+  private hashText = '';
+  private hashWorld: World | null = null;
 }

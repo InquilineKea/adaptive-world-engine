@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import '../examples/tidepool';
 import { analysisById } from '../src/analysis';
 import { createWorld, forkWorld, gameById, worldFromSnapshot } from '../src/games';
-import { decodeJSON, encodeJSON, metricById } from '../src/kernel';
+import { decodeJSON, encodeJSON, finishRecording, metricById, replay, startRecording } from '../src/kernel';
+import { clone } from '../src/kernel/ecs';
 import { operatorType } from '../src/laws/operators';
 import { runTask } from '../src/workers/tasks';
 import { WorkerPool } from '../src/workers/pool';
@@ -27,6 +28,27 @@ describe('extension example (docs/EXTENDING.md)', () => {
     const c = worldFromSnapshot(decodeJSON(encodeJSON(b.snapshot())));
     c.run(60);
     expect(c.hash()).toBe(a.hash());
+  });
+});
+
+describe('recording', () => {
+  it('can be verified repeatedly: packaging a recording does not stop it', () => {
+    const w = createWorld('tidepool', {}, 2), cmd = gameById('tidepool')!.interventions[0].command;
+    const init = startRecording(w);
+    for (let round = 1; round <= 3; round++) {
+      w.command(cmd.type, { ...cmd.payload, x: round * 3 });
+      w.run(5);
+      const rec = decodeJSON<any>(encodeJSON(finishRecording(w, init)));
+      expect(rec.commands.length).toBe(round);
+      expect(replay(worldFromSnapshot, rec).hash()).toBe(w.hash());
+    }
+  });
+  it('clone deep-copies JSON-like values including typed arrays', () => {
+    const a = { n: 1, s: 'x', arr: [1, { k: new Float32Array([1, 2]) }], nul: null };
+    const b = clone(a);
+    expect(b).toEqual(a);
+    (b.arr[1] as any).k[0] = 9;
+    expect((a.arr[1] as any).k[0]).toBe(1);
   });
 });
 

@@ -46,7 +46,7 @@ registerEditor({
         ));
       } else out.append(h('p', { class: 'note' }, 'Pick the Inspect tool and click an organism to open its brain and genome.'));
     } else if (!live.length) {
-      out.append(h('p', { class: 'note' }, app.game.view === 'tissue' ? 'In a tissue world the agents are cells; their behaviour is the developmental rule network — edit it under Development.' : 'This world has no autonomous agents. Its dynamics are entirely in the Laws panel.'));
+      out.append(h('p', { class: 'note' }, app.game.view === 'tissue' ? 'In a tissue world the agents are cells; their behaviour is the developmental rule network — edit it under Development.' : app.world.entityCount > 0 ? 'The agents in this world are driven by a fixed system written in code, not by an editable brain. Inspect and edit their state under Entities.' : 'This world has no agents. Its dynamics are entirely in the Laws panel.'));
     }
     return out;
   },

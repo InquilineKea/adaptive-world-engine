@@ -37,7 +37,7 @@ registerEditor({
       mine.map((c) => componentCard(app, e, c)),
       h('div', { class: 'row' },
         select([['', 'add component…'], ...allComponents().filter((c) => !mine.includes(c)).map((c) => c.name)], addName, (v) => (addName = v)),
-        button('add', () => { if (addName) { app.command('ecs.add', { entity: e, component: addName }); app.step(0); setTimeout(() => app.rebuildEditor(), 150); } }, 'mini'),
+        button('add', () => { if (addName) { app.command('ecs.add', { entity: e, component: addName }); setTimeout(() => app.rebuildEditor(), 150); } }, 'mini'),
         button('despawn', () => { app.command('ecs.despawn', { entity: e }, true); app.selected = -1; setTimeout(() => app.rebuildEditor(), 150); }, 'mini warn')),
       h('p', { class: 'note' }, 'Edits are queued as commands and applied at the next tick boundary (step once if paused).'),
     ));

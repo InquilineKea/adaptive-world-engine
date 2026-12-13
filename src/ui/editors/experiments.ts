@@ -10,7 +10,7 @@ const S = {
   intervention: '', metric: '', horizon: 400, busy: false,
   response: null as { r: ResponseResult; label: string; metric: string; game: string } | null,
   analysis: 'flows', params: {} as Record<string, any>, result: null as { id: string; r: AnalysisResult; tick: number } | null,
-  replay: '', ensemble: null as { metric: string; t: number[]; runs: { seed: number; v: number[] }[]; game: string } | null, seeds: 6, compare: '',
+  world: null as unknown, replay: '', ensemble: null as { metric: string; t: number[]; runs: { seed: number; v: number[] }[]; game: string } | null, seeds: 6, compare: '',
 };
 
 registerEditor({
@@ -20,6 +20,8 @@ registerEditor({
   blurb: 'Intervene, run counterfactual twins, analyse and export. Every number here is computed from simulation state.',
   build(app: App) {
     const w = app.world, g = app.game;
+    // results describe one world object; never show them beside another
+    if (S.world !== w) { S.world = w; S.response = null; S.result = null; S.replay = ''; S.ensemble = null; }
     const metrics = metricsFor(w);
     if (!metrics.some((m) => m.id === S.metric)) S.metric = g.metrics[0];
     if (!g.interventions.some((i) => i.id === S.intervention)) S.intervention = g.interventions[0]?.id ?? '';
@@ -30,7 +32,7 @@ registerEditor({
     const E = S.ensemble && S.ensemble.game === g.id ? S.ensemble : null;
     requestAnimationFrame(() => {
       if (R) {
-        const t = R.r.t.map((x) => x * w.dt);
+        const t = R.r.t; // already in world time units
         plot(respPlot, [{ label: 'untouched twin', x: t, y: R.r.baseline }, { label: 'perturbed twin', x: t, y: R.r.perturbed, color: PALETTE[1] }], { xLabel: 'time after intervention' });
         plot(deltaPlot, [{ label: 'response Δ(t)', x: t, y: R.r.delta, color: PALETTE[2] }], { xLabel: 'time after intervention', zero: true });
       }
@@ -74,10 +76,10 @@ registerEditor({
           respPlot, deltaPlot,
           h('div', { class: 'kv' },
             h('div', {}, h('i', {}, 'peak response'), h('b', {}, fmt(R.r.peak))),
-            h('div', {}, h('i', {}, 'time of peak'), h('b', {}, fmt(R.r.peakTime * w.dt))),
-            h('div', {}, h('i', {}, 'recovery time (to 10% of peak)'), h('b', {}, R.r.recoveryTime < 0 ? 'not within horizon' : fmt(R.r.recoveryTime * w.dt))),
+            h('div', {}, h('i', {}, 'time of peak'), h('b', {}, fmt(R.r.peakTime))),
+            h('div', {}, h('i', {}, 'recovery time (to 10% of peak)'), h('b', {}, R.r.recoveryTime < 0 ? 'not within horizon' : fmt(R.r.recoveryTime))),
             h('div', {}, h('i', {}, 'residual at horizon'), h('b', {}, fmt(R.r.residual))),
-            h('div', {}, h('i', {}, '∫ Δ dt'), h('b', {}, fmt(R.r.integral * w.dt)))),
+            h('div', {}, h('i', {}, '∫ Δ dt'), h('b', {}, fmt(R.r.integral)))),
         ] : null),
       section('Analysis plugins',
         field('analysis', select(an.map((a) => [a.id, a.label] as [string, string]), S.analysis, (v) => { S.analysis = v; app.rebuildEditor(); })),
@@ -114,7 +116,7 @@ registerEditor({
           button('verify deterministic replay', () => { const t0 = performance.now(); const r = app.verifyReplay(); S.replay = `${r.ok ? '✓ identical' : '✗ DIVERGED'}: replayed ${r.ticks} ticks and ${r.commands} commands from the recording start in ${fmt(performance.now() - t0, 3)} ms; state hash ${r.hash}`; app.rebuildEditor(); }, 'mini'),
           button('export run (JSON)', () => download(`${app.run.id}.run.json`, encodeJSON(app.run, 1)), 'mini'),
           button('export series (CSV)', () => download(`${app.run.id}.csv`, app.tracker.toCSV(app.run), 'text/csv'), 'mini'),
-          button('export recipe', () => download(`${g.id}-seed${app.seed}.config.json`, JSON.stringify({ game: g.id, seed: app.seed, config: app.config }, null, 1)), 'mini', 'the minimal file that reproduces this world')),
+          button('export starting recipe', () => download(`${g.id}-seed${app.seed}.config.json`, JSON.stringify({ game: g.id, seed: app.seed, config: app.config }, null, 1)), 'mini', 'seed + starting configuration. Rebuilds the world as it started; later edits are not included (save a snapshot for those)')),
         S.replay ? h('p', { class: 'note ' + (S.replay.startsWith('✓') ? 'ok' : 'err') }, S.replay) : null,
         h('table', { class: 'runs' }, h('tr', {}, ['run', 'world', 'seed', 'ticks', 'edits', 'start hash'].map((x) => h('th', {}, x))),
           app.tracker.runs.slice(-8).map((r) => h('tr', { class: r === app.run ? 'on' : '' }, [r.id.split('-').slice(0, 2).join('-'), r.game, String(r.seed), `${r.startTick}–${r.endTick}`, String(r.interventions.length), r.startHash.slice(0, 8)].map((x) => h('td', {}, x))))),

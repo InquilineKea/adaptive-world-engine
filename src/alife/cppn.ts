@@ -1,3 +1,4 @@
+import { clone } from '../kernel/ecs';
 import { hashInts, Rng } from '../kernel/rng';
 
 /**
@@ -203,7 +204,7 @@ export const DEFAULT_RATES: MutationRates = { weight: 0.5, weightSigma: 0.4, bia
 
 /** Returns a mutated copy. Structural mutations keep the graph acyclic. */
 export function mutateCppn(src: Cppn, rng: Rng, rates: MutationRates = DEFAULT_RATES): Cppn {
-  const g: Cppn = structuredClone(src);
+  const g: Cppn = clone(src);
   for (const c of g.conns) {
     if (rng.chance(rates.weight)) c.w += rng.normal() * rates.weightSigma * Math.max(0.25, Math.min(4, Math.abs(c.w)));
     if (rng.chance(rates.toggle)) c.on = !c.on;
@@ -236,7 +237,7 @@ export function mutateCppn(src: Cppn, rng: Rng, rates: MutationRates = DEFAULT_R
 
 /** Structure from `a` (the fitter parent); matching genes are mixed with `b`. */
 export function crossoverCppn(a: Cppn, b: Cppn, rng: Rng): Cppn {
-  const g: Cppn = structuredClone(a);
+  const g: Cppn = clone(a);
   const bc = new Map(b.conns.map((c) => [c.from + '>' + c.to, c]));
   const bn = new Map(b.nodes.map((n) => [n.id, n]));
   for (const c of g.conns) {

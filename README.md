@@ -42,8 +42,6 @@ for counterfactual experiments.
 
 - WebGPU compute path for reaction-diffusion is implemented but has only been executed on the CPU
   fallback (the development machine had no GPU).
-- Resonance level 2 ("The Outsider") has not been shown solvable by the scripted path in
-  `bench/games.ts`; levels 1 and 3 are.
 - Field worlds render in 2-D; only tissue worlds use the 3-D view.
 
 See `docs/ARCHITECTURE.md`, `docs/EXTENDING.md` and `AGENTS.md`.

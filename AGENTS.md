@@ -19,7 +19,7 @@
 
 1. Run the WebGPU reaction-diffusion path on a GPU machine; port the field law stack to WGSL
    (`toWGSL` already emits expressions).
-2. Make Resonance level 2 demonstrably solvable, add more levels.
+2. Add more Resonance levels (all three current ones were solved by hand in UI testing; only two have scripted solutions in `bench/games.ts`).
 3. Evolution editor currently searches developmental programs only; add a `Domain` for agent genomes.
 4. Bundle is a single 680 kB chunk; split Three.js out.
 5. No lint/pre-commit configuration yet.

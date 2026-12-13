@@ -100,7 +100,17 @@ export interface EcsSnapshot {
   stores: Record<string, { has: Uint8Array; cols: Record<string, any> }>;
 }
 
-const clone = <T>(v: T): T => (v === null || typeof v !== 'object' ? v : structuredClone(v));
+/** Deep clone for JSON-like values (plain objects, arrays, typed arrays); much faster than structuredClone. */
+export function clone<T>(v: T): T {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) { const a = new Array(v.length); for (let i = 0; i < v.length; i++) a[i] = clone(v[i]); return a as any; }
+  if (ArrayBuffer.isView(v)) return (v as any).slice();
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return structuredClone(v);
+  const o: any = {};
+  for (const k in v) o[k] = clone((v as any)[k]);
+  return o;
+}
 
 export class Ecs {
   capacity = 256;

@@ -1,106 +1,106 @@
 {
  "node": "v24.22.3",
- "date": "2026-12-13T02:24:53.095Z",
+ "date": "2026-12-13T02:38:14.405Z",
  "rows": [
   {
    "name": "step: morpho",
-   "value": 0.4376,
+   "value": 0.6786,
    "unit": "ms/tick",
    "note": "419 entities at tick 600"
   },
   {
    "name": "snapshot+encode: morpho",
-   "value": 2.32,
+   "value": 4.209,
    "unit": "ms",
    "note": "78 kB"
   },
   {
    "name": "decode+restore: morpho",
-   "value": 2.328,
+   "value": 6.227,
    "unit": "ms",
    "note": "hash identical"
   },
   {
    "name": "step: aquatic",
-   "value": 3.958,
+   "value": 4.359,
    "unit": "ms/tick",
    "note": "531 entities at tick 600"
   },
   {
    "name": "snapshot+encode: aquatic",
-   "value": 31.15,
+   "value": 32.2,
    "unit": "ms",
    "note": "1497 kB"
   },
   {
    "name": "decode+restore: aquatic",
-   "value": 64.12,
+   "value": 78.09,
    "unit": "ms",
    "note": "hash identical"
   },
   {
    "name": "step: resonance",
-   "value": 0.1853,
+   "value": 0.2396,
    "unit": "ms/tick",
    "note": "0 entities at tick 600"
   },
   {
    "name": "snapshot+encode: resonance",
-   "value": 0.5305,
+   "value": 0.7938,
    "unit": "ms",
    "note": "20 kB"
   },
   {
    "name": "decode+restore: resonance",
-   "value": 0.3752,
+   "value": 0.5162,
    "unit": "ms",
    "note": "hash identical"
   },
   {
    "name": "step: immune",
-   "value": 0.3337,
+   "value": 0.4155,
    "unit": "ms/tick",
    "note": "262 entities at tick 600"
   },
   {
    "name": "snapshot+encode: immune",
-   "value": 2.851,
+   "value": 3.118,
    "unit": "ms",
    "note": "118 kB"
   },
   {
    "name": "decode+restore: immune",
-   "value": 6.108,
+   "value": 6.835,
    "unit": "ms",
    "note": "hash identical"
   },
   {
    "name": "spatial hash: rebuild 20k points",
-   "value": 1.905,
+   "value": 1.972,
    "unit": "ms",
    "note": ""
   },
   {
    "name": "spatial hash: 20k radius queries",
-   "value": 18.1,
+   "value": 18.33,
    "unit": "ms",
-   "note": "192.3 neighbours each"
+   "note": "192.3 candidates each (before exact distance test)"
   },
   {
    "name": "skin: splat + surface nets",
-   "value": 25.43,
+   "value": 27.75,
    "unit": "ms",
    "note": "418 cells -> 10744 triangles"
   },
   {
    "name": "evaluate one developmental program",
-   "value": 131.4,
+   "value": 124.6,
    "unit": "ms",
    "note": "500 ticks; live body has 418 cells"
   },
   {
    "name": "fft 65536",
-   "value": 10.57,
+   "value": 9.194,
    "unit": "ms",
    "note": ""
   }

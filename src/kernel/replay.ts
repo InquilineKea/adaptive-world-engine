@@ -13,8 +13,9 @@ export function startRecording(world: World): Snapshot {
   return world.snapshot();
 }
 
-export function finishRecording(world: World, initial: Snapshot): Recording {
-  world.recording = false;
+/** Package the recording so far. Recording continues unless `stop` is true. */
+export function finishRecording(world: World, initial: Snapshot, stop = false): Recording {
+  if (stop) world.recording = false;
   return { initial, commands: structuredClone(world.commandLog), endTick: world.tick, endHash: world.hash() };
 }
 

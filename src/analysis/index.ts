@@ -282,7 +282,7 @@ registerAnalysis({
         { label: 'peak response Δ', value: r.peak, unit: m.unit },
         { label: 'peak as fraction of baseline', value: r.peak / base },
         { label: 'time of peak', value: r.peakTime, unit: 'time' },
-        { label: 'recovery time', value: r.recoveryTime, unit: 'time' },
+        ...(r.recoveryTime >= 0 ? [{ label: 'recovery time', value: r.recoveryTime, unit: 'time' }] : []),
         { label: 'residual Δ at horizon', value: r.residual, unit: m.unit },
         { label: '∫Δ dt (susceptibility)', value: r.integral },
       ],
