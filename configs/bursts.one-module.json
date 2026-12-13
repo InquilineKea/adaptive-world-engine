@@ -1,0 +1,5 @@
+{
+ "game": "bursts",
+ "seed": 1,
+ "config": { "modules": [{ "x": -15, "y": 12, "r": 6, "hole": 0, "omega": 1 }] }
+}

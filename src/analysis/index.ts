@@ -328,3 +328,30 @@ registerAnalysis({
     };
   },
 });
+
+// ---------------------------------------------------------------------------
+// Linear algebra used by the spectral plugins
+// ---------------------------------------------------------------------------
+/** Eigen-decomposition of a dense symmetric n×n matrix (cyclic Jacobi). Values ascending; vectors[i] belongs to values[i]. */
+export function symmetricEigen(A: ArrayLike<number>, n: number, wantVectors = false): { values: number[]; vectors: Float64Array[] } {
+  const a = Float64Array.from(A as ArrayLike<number>);
+  const V = wantVectors ? new Float64Array(n * n) : null;
+  if (V) for (let i = 0; i < n; i++) V[i * n + i] = 1;
+  for (let sweep = 0; sweep < 60; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += a[p * n + q] * a[p * n + q];
+    if (off < 1e-20) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        const apq = a[p * n + q];
+        if (Math.abs(apq) < 1e-14) continue;
+        const th = (a[q * n + q] - a[p * n + p]) / (2 * apq);
+        const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) { const x = a[k * n + p], y = a[k * n + q]; a[k * n + p] = c * x - s * y; a[k * n + q] = s * x + c * y; }
+        for (let k = 0; k < n; k++) { const x = a[p * n + k], y = a[q * n + k]; a[p * n + k] = c * x - s * y; a[q * n + k] = s * x + c * y; }
+        if (V) for (let k = 0; k < n; k++) { const x = V[k * n + p], y = V[k * n + q]; V[k * n + p] = c * x - s * y; V[k * n + q] = s * x + c * y; }
+      }
+  }
+  const order = [...Array(n).keys()].sort((i, j) => a[i * n + i] - a[j * n + j]);
+  return { values: order.map((i) => a[i * n + i]), vectors: V ? order.map((i) => { const v = new Float64Array(n); for (let k = 0; k < n; k++) v[k] = V[k * n + i]; return v; }) : [] };
+}

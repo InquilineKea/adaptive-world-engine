@@ -6,7 +6,7 @@ kernel; games are small recipes on top of it.
 
 ```bash
 npm install
-npm run dev        # open the printed URL (add ?game=aquatic|resonance|immune|tidepool)
+npm run dev        # open the printed URL (add ?game=aquatic|resonance|immune|bursts|tidepool)
 npm test           # determinism, law validation, morphogenesis, games, extension example, configs
 npm run bench      # measured timings -> bench/results.json
 npm run build      # typecheck + production bundle in dist/
@@ -23,7 +23,7 @@ node scripts/smoke.mjs   # optional: drive every world and editor in a Chrome wi
 | Bioelectricity | `src/bio` | ionic membrane physics ported from BETSE (Pietak & Levin 2016): Na⁺/K⁺/Cl⁻ concentrations, Goldman–Hodgkin–Katz fluxes, Na/K-ATPase, voltage from membrane charge, voltage-gated gap junctions, electrophoresis of charged morphogens; drug-like interventions. |
 | Artificial life | `src/alife` | CPPNs, HyperNEAT brains, evolvable organisms (energy, perception, memory, signalling, differentiation), GA / novelty search / MAP-Elites over any genome. |
 | Analysis | `src/analysis` | plugins: temporal and spatial spectra, response functions and perturbation recovery, resource flows, field topology (Betti numbers). |
-| Games | `src/games` | registry + six worlds: Morphogenesis Sandbox, Planarian (regeneration from a voltage-gradient memory), Xenobots (swimming cell clumps that assemble offspring) — all 3-D tissue — and Xenopelagic (alien ocean), Resonance (oscillator puzzle), Phagocyte (immune world). |
+| Games | `src/games` | registry + seven worlds: Morphogenesis Sandbox, Planarian (regeneration from a voltage-gradient memory), Xenobots (swimming cell clumps that assemble offspring) — all 3-D tissue — and Xenopelagic (alien ocean), Resonance (oscillator puzzle), Phagocyte (immune world), Bursts (oscillator modules whose aligned phases ignite an excitable gateway). |
 | Workers | `src/workers` | pure tasks (evaluate programs, counterfactual twins, rollouts, skin meshing) and a pool with inline fallback. |
 | Rendering | `src/render` | Three.js tissue view, canvas field view + sprite registry, reaction-diffusion on WebGPU with CPU fallback. |
 | Interface | `src/ui` | the instrument shell and seven editors (Development, Evolution, Geometry, Entities, Laws, Behavior, Experiments). |

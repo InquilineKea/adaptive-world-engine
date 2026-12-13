@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeJSON, encodeJSON, finishRecording, metricById, replay, startRecording } from '../src/kernel';
-import { allGames, createWorld, evaluateProgram, forkWorld, gameById, mutateProgram, PROGRAM_PRESETS, worldFromSnapshot } from '../src/games';
+import { allGames, zoneSpectrum, createWorld, evaluateProgram, forkWorld, gameById, mutateProgram, PROGRAM_PRESETS, worldFromSnapshot } from '../src/games';
 import { analyses, analysisById, fieldTopology, orderParameter, powerSpectrum, radialSpectrum, response } from '../src/analysis';
 import { Rng } from '../src/kernel';
 import { Organism } from '../src/alife';
@@ -133,5 +133,28 @@ describe('analysis plugins', () => {
     }
     expect(analysisById('flows')).toBeDefined();
     expect(gameById('morpho')).toBeDefined();
+  });
+});
+
+describe('bursts: critical resonant bridge ignition', () => {
+  const run = (cfg: any) => { const w = createWorld('bursts', cfg, 1); w.run(4000); return w.res<any>('bursts'); };
+  const large = (s: any) => s.bursts.filter((b: any) => b.size >= 0.5);
+  it('two modules ignite the gateway only when their phases align at the mouth', { timeout: 30000 }, () => {
+    const s = run({}), b = large(s);
+    expect(b.length).toBeGreaterThanOrEqual(3);
+    const atBursts = b.reduce((a: number, x: any) => a + x.align, 0) / b.length;
+    expect(atBursts).toBeGreaterThan(0.85);
+    expect(atBursts).toBeGreaterThan(s.alignSum / s.ticks + 0.2);
+  });
+  it('one module alone, or a gateway far from threshold, never ignites', { timeout: 30000 }, () => {
+    expect(large(run({ modules: [{ x: -15, y: 12, r: 6, hole: 0, omega: 1 }], bridge: 2 })).length).toBe(0);
+    expect(large(run({ margin: 0.5 })).length).toBe(0);
+  });
+  it('modules of different shape have different Laplacian spectra', () => {
+    const w = createWorld('bursts', {}, 1), fs = w.res<any>('fields');
+    const a = zoneSpectrum(fs, 10, 6), b = zoneSpectrum(fs, 11, 6);
+    expect(a.values[0]).toBeCloseTo(0, 6);
+    expect(a.values[1]).toBeGreaterThan(0);
+    expect(Math.abs(a.values[1] - b.values[1])).toBeGreaterThan(0.01);
   });
 });
