@@ -12,6 +12,7 @@
     "bench": "tsx bench/run.ts"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "@webgpu/types": "^0.1.74",
     "tsx": "^4.23.16",
