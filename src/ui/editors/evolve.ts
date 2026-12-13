@@ -3,6 +3,7 @@ import { census } from '../../alife/agents';
 import { Rng } from '../../kernel/rng';
 import { allObjectives, mutateProgram, OBJECTIVE_VARS, programDomain, resolveObjective } from '../../games/morpho';
 import { Body, DevProgram } from '../../morpho/tissue';
+import { xenoDomain, XenoDesign } from '../../games/xenobots';
 import { Phenotype } from '../../workers/tasks';
 import { App, registerEditor } from '../app';
 import { button, field, fmt, h, num, plot, plotCanvas, put, section, select, text } from '../dom';
@@ -63,6 +64,55 @@ function drawLitter(app: App): void {
   void app;
 }
 
+/** Xenobot worlds search over body designs (shape + cilia), not developmental programs. */
+const X = { strategy: 'map-elites', pop: 8, ticks: 2500, gens: 4, search: null as SearchState<XenoDesign> | null, running: false, stop: false, status: '', picked: null as Individual<XenoDesign> | null };
+async function runXeno(app: App): Promise<void> {
+  if (!X.search || X.search.strategy !== X.strategy) X.search = createSearch<XenoDesign>(X.strategy, app.seed);
+  const { design: _d, ...config } = app.config ?? {};
+  const domain = xenoDomain(X.ticks, config);
+  X.running = true; X.stop = false;
+  for (let g = 0; g < X.gens && !X.stop; g++) {
+    X.status = `generation ${X.search.generation + 1}: running ${X.pop} dishes for ${X.ticks} ticks on ${app.pool.mode === 'workers' ? app.pool.size + ' workers' : 'the main thread'}…`;
+    if (app.editor === 'evolve') app.rebuildEditor();
+    await stepSearch(X.search, domain, { populationSize: X.pop, bins: 6 }, (genomes, seed) => app.pool.map(genomes, (chunk) => app.pool.run('xenoEvaluate', { designs: chunk, seed, ticks: X.ticks, config })));
+  }
+  X.running = false;
+  X.status = `stopped after ${X.search.generation} generations, ${X.search.evaluations} dishes run and measured`;
+  if (app.editor === 'evolve') app.rebuildEditor();
+}
+function xenoPanel(app: App): HTMLElement {
+  const st = X.search, out = h('div', {});
+  const hist = plotCanvas(130), map = h('canvas', { class: 'elites' });
+  requestAnimationFrame(() => {
+    if (!st) return;
+    const x = st.history.map((r) => r.generation);
+    plot(hist, [{ label: 'best fitness', x, y: st.history.map((r) => r.best) }, { label: 'mean', x, y: st.history.map((r) => r.mean) }], { xLabel: 'generation', zero: true });
+    drawMap(map, st, (ind) => { X.picked = ind; app.rebuildEditor(); });
+  });
+  const best = st ? bestOf(st) : undefined, pick = X.picked ?? best;
+  put(out,
+    section('Body design search',
+      h('p', { class: 'note' }, 'Each candidate is a body design (radius, mouth opening, ciliated fraction, thrust, swirl). It is placed in a fresh dish of loose cells and run; fitness = offspring assembled + piled cells / 200. Every number below is measured from those runs.'),
+      field('search strategy', select(allStrategies().map((s) => [s.id, s.label] as [string, string]), X.strategy, (v) => { X.strategy = v; X.search = null; app.rebuildEditor(); })),
+      h('div', { class: 'grid3' }, field('population', num(X.pop, (v) => (X.pop = Math.max(2, Math.round(v))), { min: 2, max: 32, step: 1 })), field('generations', num(X.gens, (v) => (X.gens = Math.max(1, Math.round(v))), { min: 1, max: 50, step: 1 })), field('ticks per dish', num(X.ticks, (v) => (X.ticks = Math.round(v)), { min: 500, max: 6000, step: 250 }))),
+      h('div', { class: 'row' },
+        X.running ? button('stop after this generation', () => (X.stop = true), 'mini warn') : button(st ? 'continue search' : 'run search', () => void runXeno(app), 'mini go'),
+        st && !X.running ? button('discard search', () => { X.search = null; X.picked = null; app.rebuildEditor(); }, 'mini') : null),
+      h('p', { class: 'note evstat xeno' }, X.status),
+    ),
+    st && st.history.length ? section('Search results (measured)',
+      hist,
+      h('p', { class: 'note' }, 'Design map: mouth opening → , cells piled ↑ . Brightness = fitness of the best design in each cell. Click a cell.'),
+      map,
+      pick ? h('div', { class: 'card' },
+        h('div', { class: 'card-h' }, h('b', {}, pick === best ? 'best so far' : 'selected'), h('span', { class: 'note' }, `#${pick.id}, born generation ${pick.gen}`)),
+        h('div', { class: 'kv' }, h('div', {}, h('i', {}, 'fitness'), h('b', {}, fmt(pick.eval.fitness))), Object.entries(pick.eval.info ?? {}).map(([k, v]) => h('div', {}, h('i', {}, k), h('b', {}, fmt(v)))), Object.entries(pick.genome).map(([k, v]) => h('div', {}, h('i', {}, k), h('b', {}, fmt(v as number))))),
+        h('div', { class: 'row' }, button('run this design in the main world', () => { app.load(app.game.id, { ...app.config, design: pick.genome }); app.toast(`design #${pick.id} loaded`); }, 'mini go'))) : null,
+    ) : null,
+  );
+  return out;
+}
+
 registerEditor({
   id: 'evolve',
   glyph: '⚘',
@@ -70,6 +120,7 @@ registerEditor({
   blurb: 'Breed bodies by eye, or state an objective and let a search explore the space of developmental programs.',
   build(app: App) {
     const w = app.world;
+    if (w.tryRes('xeno')) return xenoPanel(app);
     if (!w.plugins.includes('tissue') || w.query(Body)[0] === undefined) {
       const c = w.plugins.includes('agents') ? census(w) : null;
       return h('div', {}, h('p', { class: 'note' }, c ? `Evolution in this world is open-ended and happens inside the simulation: organisms that gather enough energy reproduce with mutation (rate under Behavior → mutation). Right now: ${c.n} organisms in ${c.lineages} lineages, mean generation ${fmt(c.meanGen)}.` : 'This world has nothing to evolve.'), h('p', { class: 'note' }, 'Objective-driven search (GA, novelty search, MAP-Elites) and interactive breeding operate on developmental programs in the Morphogenesis Sandbox. The search API (src/alife/evolve.ts) is generic: give it a Domain for any genome.'));
@@ -127,16 +178,17 @@ registerEditor({
   },
   refresh() {
     const el = document.querySelector('.ed-body .evstat');
-    if (el && el.textContent !== S.status) el.textContent = S.status;
+    const status = el?.classList.contains('xeno') ? X.status : S.status;
+    if (el && el.textContent !== status) el.textContent = status;
   },
 });
 
-function drawMap(c: HTMLCanvasElement, st: SearchState<DevProgram>, onPick: (i: Individual<DevProgram>) => void): void {
+function drawMap<G>(c: HTMLCanvasElement, st: SearchState<G>, onPick: (i: Individual<G>) => void): void {
   const bins = 6, W = c.clientWidth || 300, H = Math.round(W * 0.6), dpr = Math.min(2, devicePixelRatio || 1);
   c.style.height = H + 'px'; c.width = W * dpr; c.height = H * dpr;
   const g = c.getContext('2d')!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const cell = new Map<string, Individual<DevProgram>>();
+  const cell = new Map<string, Individual<G>>();
   for (const ind of [...Object.values(st.grid), ...st.archive, ...st.population]) {
     const k = `${Math.min(bins - 1, Math.floor(ind.eval.behavior[0] * bins))},${Math.min(bins - 1, Math.floor(ind.eval.behavior[1] * bins))}`;
     const cur = cell.get(k);

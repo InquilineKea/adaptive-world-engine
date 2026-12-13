@@ -3,7 +3,7 @@ import { Evaluation } from '../alife/evolve';
 import { Transform } from '../kernel/hierarchy';
 import { metricById } from '../kernel/tracker';
 import { Snapshot } from '../kernel/world';
-import { develop, evaluateProgram, worldFromSnapshot } from '../games';
+import { develop, evaluateProgram, worldFromSnapshot, xenoDomain, XenoConfig, XenoDesign } from '../games';
 import { Cell, DevProgram, Morphology } from '../morpho/tissue';
 import { Mesh, splatPoints, surfaceNets } from '../morpho/sdf';
 
@@ -20,6 +20,11 @@ export const TASKS = {
     return a.programs.map((p) => {
       try { return evaluateProgram(p, a.seed, a.objective, a.ticks); } catch { return { fitness: 0, behavior: [0, 0, 0] }; }
     });
+  },
+  /** score xenobot body designs by the offspring they assemble (design search) */
+  xenoEvaluate(a: { designs: XenoDesign[]; seed: number; ticks: number; config: Partial<XenoConfig> }): Evaluation[] {
+    const d = xenoDomain(a.ticks, a.config);
+    return a.designs.map((g) => d.evaluate(g, a.seed) as Evaluation);
   },
   /** grow a program and return its cells (breeding thumbnails) */
   develop(a: { program: DevProgram; seed: number; ticks: number }): Phenotype {
