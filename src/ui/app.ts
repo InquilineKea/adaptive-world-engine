@@ -179,6 +179,7 @@ export class App {
     host.append(canvas);
     if (this.game.view === 'tissue') {
       this.tissue = new TissueView(canvas);
+      { const r = morphology(this.world).maxRadius; if (r > 14) this.tissue.frame(r * 0.75); }
       if (!this.rd && this.rdEnabled) void this.setPattern('spots (Gray–Scott)', RD_PRESETS['spots (Gray–Scott)']);
     } else {
       this.fieldView = new FieldView(canvas);

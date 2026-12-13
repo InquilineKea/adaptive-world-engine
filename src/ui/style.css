@@ -41,7 +41,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 36vw, 4
 .tools { position: absolute; left: 16px; bottom: 104px; display: flex; gap: 5px; align-items: center; }
 .tool { background: rgba(5, 14, 18, 0.8); border: 1px solid var(--line); border-radius: 3px; padding: 4px 10px; cursor: pointer; }
 .tool.on { border-color: var(--amber); color: var(--amber); }
-.tool-hint { color: var(--dim); margin-left: 8px; font-size: 10.5px; }
+.tool-hint { color: var(--dim); font-size: 10.5px; position: absolute; left: 0; bottom: 100%; margin-bottom: 6px; white-space: nowrap; }
 .viewopts { position: absolute; right: 16px; bottom: 104px; display: flex; gap: 8px; align-items: center; }
 .chk { display: inline-flex; gap: 4px; align-items: center; color: var(--dim); cursor: pointer; }
 .strip { position: absolute; left: 0; right: 0; bottom: 0; height: 94px; display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 8px 16px; background: linear-gradient(0deg, rgba(5, 11, 16, 0.95), rgba(5, 11, 16, 0.55)); border-top: 1px solid var(--line); }

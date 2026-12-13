@@ -83,15 +83,20 @@ function ionicLaw(app: App): HTMLElement | null {
   const set = (key: string, value: any) => app.command('bio.set', { key, value }, true);
   const perm = [...st.perm];
   const bath = [...env];
-  const P = io.Dm.map((d, i) => d * st.perm[i]);
+  const rest = h('p', { class: 'note' });
+  const showRest = () => {
+    const P = io.Dm.map((d, i) => d * perm[i]);
+    rest.textContent = `Resting voltage of an isolated default cell from the Goldman equation: ${fmt(ghkVoltage(P, bath, io.cell, io.T))} mV. Nernst potentials: Na⁺ ${fmt(nernst(1, bath[0], io.cell[0], io.T))}, K⁺ ${fmt(nernst(1, bath[1], io.cell[1], io.T))}, Cl⁻ ${fmt(nernst(-1, bath[2], io.cell[2], io.T))} mV.`;
+  };
+  showRest();
   return section('Ionic bioelectricity',
     h('div', { class: 'equation' }, h('span', {}, 'Membrane and junction physics are'), badge('physical', 'tests/bio.test.ts'), h('span', { class: 'note' }, '— ported from BETSE (Pietak & Levin 2016): Goldman–Hodgkin–Katz fluxes, Na/K-ATPase, charge on the membrane capacitance, voltage-gated gap junctions. The bath is well mixed; there is no extracellular field.')),
     h('div', { class: 'equation' }, h('span', {}, 'What cells do with voltage is a'), badge('fictional'), h('span', { class: 'note' }, '— a model of how a body could store its plan; not fitted to data.')),
-    h('p', { class: 'note' }, `Resting voltage of an isolated default cell from the Goldman equation: ${fmt(ghkVoltage(P, env, io.cell, io.T))} mV. Nernst potentials: Na⁺ ${fmt(nernst(1, env[0], io.cell[0], io.T))}, K⁺ ${fmt(nernst(1, env[1], io.cell[1], io.T))}, Cl⁻ ${fmt(nernst(-1, env[2], io.cell[2], io.T))} mV.`),
+    rest,
     field('Na/K-ATPase block', slider(st.pumpBlock, 0, 1, (v) => set('pumpBlock', v)), 'ouabain-like'),
     field('gap-junction block', slider(st.gjBlock, 0, 1, (v) => set('gjBlock', v)), 'octanol-like'),
-    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`${n} permeability ×`, num(perm[i], (v) => { perm[i] = v; set('perm', perm); }, { min: 0, step: 0.5 }), 'channel opener / blocker')),
-    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`bath ${n} (mM)`, num(bath[i], (v) => { bath[i] = v; set('env', bath); }, { min: 0.001 }))),
+    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`${n} permeability ×`, num(perm[i], (v) => { perm[i] = v; set('perm', perm); showRest(); }, { min: 0, step: 0.5 }), 'channel opener / blocker')),
+    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`bath ${n} (mM)`, num(bath[i], (v) => { bath[i] = v; set('env', bath); showRest(); }, { min: 0.001 }))),
     button('wash out', () => { app.command('bio.reset', {}, true); setTimeout(() => app.rebuildEditor(), 120); }, 'mini'),
   );
 }
