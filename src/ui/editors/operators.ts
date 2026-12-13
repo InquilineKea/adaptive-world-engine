@@ -1,3 +1,5 @@
+import { BioState, ghkVoltage, nernst } from '../../bio/bioelectric';
+import { Body, DevProgram } from '../../morpho/tissue';
 import { FieldSet } from '../../laws/field';
 import { defaultSpec, LawSpec, operatorType, operatorTypes, OperatorSpec, Provenance } from '../../laws/operators';
 import { lawStack, stackProvenance } from '../../laws/stack';
@@ -71,12 +73,36 @@ function opCard(app: App, spec: LawSpec, op: OperatorSpec, i: number, fields: st
 }
 
 /** Tissue worlds have no field stack; their programmable field law is the skin reaction-diffusion pattern. */
+/** Ionic bioelectricity controls: shown when the world runs the bioelectric plugin. */
+function ionicLaw(app: App): HTMLElement | null {
+  const st = app.world.tryRes<BioState>('bioelectric');
+  const body = app.world.query(Body)[0];
+  const io = body !== undefined ? (app.world.view(Body).program[body] as DevProgram).params.ionic : undefined;
+  if (!st || !io) return null;
+  const env = st.env ?? io.env;
+  const set = (key: string, value: any) => app.command('bio.set', { key, value }, true);
+  const perm = [...st.perm];
+  const bath = [...env];
+  const P = io.Dm.map((d, i) => d * st.perm[i]);
+  return section('Ionic bioelectricity',
+    h('div', { class: 'equation' }, h('span', {}, 'Membrane and junction physics are'), badge('physical', 'tests/bio.test.ts'), h('span', { class: 'note' }, '— ported from BETSE (Pietak & Levin 2016): Goldman–Hodgkin–Katz fluxes, Na/K-ATPase, charge on the membrane capacitance, voltage-gated gap junctions. The bath is well mixed; there is no extracellular field.')),
+    h('div', { class: 'equation' }, h('span', {}, 'What cells do with voltage is a'), badge('fictional'), h('span', { class: 'note' }, '— a model of how a body could store its plan; not fitted to data.')),
+    h('p', { class: 'note' }, `Resting voltage of an isolated default cell from the Goldman equation: ${fmt(ghkVoltage(P, env, io.cell, io.T))} mV. Nernst potentials: Na⁺ ${fmt(nernst(1, env[0], io.cell[0], io.T))}, K⁺ ${fmt(nernst(1, env[1], io.cell[1], io.T))}, Cl⁻ ${fmt(nernst(-1, env[2], io.cell[2], io.T))} mV.`),
+    field('Na/K-ATPase block', slider(st.pumpBlock, 0, 1, (v) => set('pumpBlock', v)), 'ouabain-like'),
+    field('gap-junction block', slider(st.gjBlock, 0, 1, (v) => set('gjBlock', v)), 'octanol-like'),
+    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`${n} permeability ×`, num(perm[i], (v) => { perm[i] = v; set('perm', perm); }, { min: 0, step: 0.5 }), 'channel opener / blocker')),
+    ['Na⁺', 'K⁺', 'Cl⁻'].map((n, i) => field(`bath ${n} (mM)`, num(bath[i], (v) => { bath[i] = v; set('env', bath); }, { min: 0.001 }))),
+    button('wash out', () => { app.command('bio.reset', {}, true); setTimeout(() => app.rebuildEditor(), 120); }, 'mini'),
+  );
+}
+
 function skinLaw(app: App, out: HTMLElement): HTMLElement {
   const cur = app.rd;
   const spec: RDSpec = structuredClone(cur?.spec ?? RD_PRESETS['spots (Gray–Scott)']);
   const status = h('p', { class: 'note rdstat' });
   const run = (preset: string) => app.setPattern(preset, spec).then(() => app.rebuildEditor()).catch((e) => (status.textContent = 'error: ' + e.message));
   put(out,
+    ionicLaw(app),
     h('div', { class: 'equation' }, h('span', {}, 'Tissue physics is'), badge('fictional'), h('span', { class: 'note' }, '— inspired by organiser gradients, lateral inhibition and bioelectric memory; not a validated organism model. Its rules are edited under Development.')),
     section('Skin pattern law (reaction–diffusion)',
       h('p', { class: 'note' }, '∂u/∂t = Dᵤ∇²u + f,  ∂v/∂t = Dᵥ∇²v + g on a periodic 96² grid. The same expression AST compiles to a WebGPU compute shader or to JavaScript.'),

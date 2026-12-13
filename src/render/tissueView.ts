@@ -1,3 +1,4 @@
+import { Ion } from '../bio/bioelectric';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Transform } from '../kernel/hierarchy';
@@ -5,7 +6,7 @@ import { World } from '../kernel/world';
 import { Bonds, Body, Cell, DevProgram } from '../morpho/tissue';
 import { Mesh } from '../morpho/sdf';
 
-export type CellChannel = 'fate' | 'voltage' | 'm0' | 'm1' | 'm2' | 'energy';
+export type CellChannel = 'fate' | 'voltage' | 'm0' | 'm1' | 'm2' | 'energy' | 'vmem' | 'gj' | 'wound';
 export interface TissueViewOptions { channel: CellChannel; cells: boolean; bonds: boolean; skin: boolean }
 
 const RAMP = (t: number, out: THREE.Color) => {
@@ -99,6 +100,10 @@ export class TissueView {
       case 'm1': return RAMP(C.m1[e], out);
       case 'm2': return RAMP(C.m2[e], out);
       case 'energy': return RAMP(C.energy[e] / 2, out);
+      case 'wound': return RAMP(C.w[e], out);
+      // membrane voltage on a fixed scale, -90 mV (dark) to +30 mV (bright); worlds without ions fall back to V
+      case 'vmem': return RAMP(world.has(e, Ion) ? (world.view(Ion).vm[e] + 90) / 120 : C.v[e], out);
+      case 'gj': return RAMP(world.has(e, Ion) ? world.view(Ion).gj[e] : 0, out);
     }
   }
   render(world: World): void {

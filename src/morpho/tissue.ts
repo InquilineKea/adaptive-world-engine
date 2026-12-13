@@ -23,10 +23,10 @@ export const Cell = defineComponent(
   'Cell',
   {
     type: 'u8', body: 'i32', age: 'f32', energy: 'f32', v: 'f32', m0: 'f32', m1: 'f32', m2: 'f32',
-    surf: 'f32', nb: 'u8', vd: 'f32', nx: 'f32', ny: 'f32', nz: 'f32',
+    surf: 'f32', nb: 'u8', vd: 'f32', nx: 'f32', ny: 'f32', nz: 'f32', w: 'f32',
   },
   { energy: 1, body: -1 },
-  'One cell of a tissue: fate, energy, voltage V, morphogens m0..m2, exposure, bond count, outward normal.',
+  'One cell of a tissue: fate, energy, voltage V, morphogens m0..m2, exposure, bond count, outward normal, wound signal w.',
 );
 export const Body = defineComponent('Body', { program: 'json', rev: 'i32', born: 'i32' }, {}, 'An organism: owns cells (scene-graph children) and a developmental program.');
 
@@ -44,6 +44,53 @@ export interface CellType {
   spawn: number;
   /** 0 = only bonds made at division; 1 = also sticks to neighbours */
   adhesion: number;
+  /** cilia-like propulsion: force along the inward normal, scaled by exposure, summed over the body (default 0) */
+  thrust?: number;
+  /** turning about the dish normal y per unit thrust: a body with swirl swims in arcs (default 0) */
+  swirl?: number;
+  /** ionic mode: membrane permeability multipliers [Na, K, Cl] this fate expresses (default 1,1,1) */
+  perm?: [number, number, number];
+}
+
+/**
+ * Ionic bioelectricity (see src/bio/bioelectric.ts). When a program carries this block the
+ * abstract bistable voltage is replaced by membrane voltage computed from ion fluxes, and
+ * Cell.v becomes a depolarisation index in [0,1] between vHyp and vDep.
+ */
+export interface IonicParams {
+  /** temperature [K] */
+  T: number;
+  /** membrane capacitance [F/m2] */
+  cm: number;
+  /** cell radius [m] and membrane thickness [m] */
+  r: number;
+  tm: number;
+  /** bath and initial cytosolic concentrations of Na+, K+, Cl- [mol/m3 = mM] */
+  env: [number, number, number];
+  cell: [number, number, number];
+  /** membrane diffusion constants of Na+, K+, Cl- [m2/s] */
+  Dm: [number, number, number];
+  /** maximum Na/K-ATPase rate [mol/m2 s] */
+  alphaNaK: number;
+  /** gap-junction area as a fraction of membrane area, gating threshold and window [mV], closed-state minimum */
+  gjSurface: number;
+  gjVthresh: number;
+  gjVgrad: number;
+  gjMin: number;
+  /** seconds of physiology integrated per engine tick */
+  bioDt: number;
+  /** multiplier on concentration drift (1 = physical; larger compresses hours of ion drift) */
+  ionAccel: number;
+  /** voltages [mV] mapped to depolarisation index 0 and 1 */
+  vHyp: number;
+  vDep: number;
+  /** valence of morphogens m0..m2: non-zero ones move between cells through gap junctions by electrodiffusion */
+  charge: [number, number, number];
+  /** channel-expression memory: Na permeability x (1 + memGain * g), g relaxing to the depolarisation index at memRate per tick */
+  memGain: number;
+  memRate: number;
+  /** rule-network vdrive: +1 multiplies Na permeability by (1 + vdGain), -1 multiplies K permeability by (1 + vdGain) */
+  vdGain: number;
 }
 
 export interface TissueParams {
@@ -66,6 +113,15 @@ export interface TissueParams {
   switchProb: number;
   maxCells: number;
   noise: number;
+  /** >0: cells are held in a slab |y| <= dish (a culture dish) */
+  dish?: number;
+  /** >0: cells are held inside a circular wall of this radius in the x-z plane */
+  arena?: number;
+  /** decay rate of the wound signal (per unit time) */
+  woundDecay?: number;
+  ionic?: IonicParams;
+  /** pieces severed by a cut become separate bodies (they no longer re-adhere to each other) */
+  fragments?: boolean;
 }
 
 export interface DevProgram {
@@ -85,8 +141,27 @@ export const DEFAULT_PARAMS: TissueParams = {
 };
 
 export const MAX_BONDS = 12;
-export const cellInputs = (types: number) => ['m0', 'm1', 'm2', 'V', 'surface', 'crowd', 'age', 'energy', ...Array.from({ length: types }, (_, i) => `is${i}`)];
+export const cellInputs = (types: number) => ['m0', 'm1', 'm2', 'V', 'surface', 'crowd', 'age', 'energy', 'wound', ...Array.from({ length: types }, (_, i) => `is${i}`)];
 export const cellOutputs = (types: number) => ['divide', 'die', ...Array.from({ length: types }, (_, i) => `fate${i}`), 'vdrive', 'pol_m0', 'pol_m1', 'pol_out'];
+
+/** Bond every pair of the given cells closer than `reach` (used when a scaffold is placed). */
+export function bondNearby(world: World, ids: readonly Entity[], reach: number, maxPerCell = MAX_BONDS): void {
+  const T = world.view(Transform), bonds = world.res<Bonds>('bonds');
+  const hash = new SpatialHash(reach, 4096);
+  hash.build(ids as Entity[], T.x, T.y, T.z);
+  const cand: number[] = [], count = new Map<number, number>();
+  for (const a of ids) {
+    const m = hash.query(T.x[a], T.y[a], T.z[a], reach, cand);
+    const near = cand.slice(0, m).filter((b) => b > a).sort((p, q) => p - q);
+    for (const b of near) {
+      if ((count.get(a) ?? 0) >= maxPerCell) break;
+      if ((count.get(b) ?? 0) >= maxPerCell) continue;
+      if ((T.x[a] - T.x[b]) ** 2 + (T.y[a] - T.y[b]) ** 2 + (T.z[a] - T.z[b]) ** 2 > reach * reach) continue;
+      bonds.add(a, b);
+      count.set(a, (count.get(a) ?? 0) + 1); count.set(b, (count.get(b) ?? 0) + 1);
+    }
+  }
+}
 
 /** Undirected cell-cell bonds with a per-tick CSR adjacency. */
 export class Bonds implements Serializable {
@@ -211,6 +286,11 @@ function removeCell(world: World, e: Entity, reason: string): void {
   const C = world.view(Cell);
   world.ledger.transfer('energy', 'tissue', reason === 'cut' ? '@removed' : '@detritus', C.energy[e]);
   C.energy[e] = 0;
+  if (reason === 'cut') {
+    // neighbours that lose a bond to an injury carry a wound signal
+    const bonds = world.res<Bonds>('bonds');
+    if (e + 1 < bonds.start.length) for (let k = bonds.start[e]; k < bonds.start[e + 1]; k++) { const j = bonds.adj[k]; if (world.alive[j] === 1 && world.has(j, Cell)) C.w[j] = 1; }
+  }
   world.despawn(e);
 }
 
@@ -275,6 +355,33 @@ function mechanics(world: World, dt: number): void {
       }
     }
   }
+  const dish = p.dish ?? 0, arena = p.arena ?? 0;
+  // cilia: each ciliated cell pushes along its inward normal; the body takes the sum as a whole
+  // (translation) and turns about the dish normal in proportion to swirl
+  if (types.some((t) => t.thrust)) {
+    const acc = new Map<number, number[]>(); // body -> [Fx, Fy, Fz, torque, n, cx, cz]
+    for (let i = 0; i < cells.length; i++) {
+      const e = cells[i];
+      let a = acc.get(C.body[e]);
+      if (!a) acc.set(C.body[e], (a = [0, 0, 0, 0, 0, 0, 0]));
+      a[4]++; a[5] += x[e]; a[6] += z[e];
+      const t = types[C.type[e]];
+      if (!t?.thrust) continue;
+      const k = t.thrust * C.surf[e];
+      a[0] -= C.nx[e] * k; a[1] -= C.ny[e] * k; a[2] -= C.nz[e] * k; a[3] += (t.swirl ?? 0) * k;
+    }
+    for (let i = 0; i < cells.length; i++) {
+      const e = cells[i], a = acc.get(C.body[e])!;
+      if (a[0] === 0 && a[2] === 0 && a[3] === 0) continue;
+      const n = a[4], w = a[3] / (n * n);
+      fx[e] += a[0] / n - w * (z[e] - a[6] / n); fy[e] += a[1] / n; fz[e] += a[2] / n + w * (x[e] - a[5] / n);
+    }
+  }
+  for (let i = 0; i < cells.length; i++) {
+    const e = cells[i];
+    if (arena > 0) { const rr = Math.hypot(x[e], z[e]); if (rr > arena) { const k = (4 * (rr - arena)) / rr; fx[e] -= x[e] * k; fz[e] -= z[e] * k; } }
+    if (dish > 0) { if (y[e] > dish) fy[e] -= (y[e] - dish) * 4; else if (y[e] < -dish) fy[e] -= (y[e] + dish) * 4; }
+  }
   const mu = Math.min(0.12, p.springK * dt);
   const maxStep = 0.3 * r0;
   const fs = world.tryRes<FieldSet>('fields');
@@ -319,6 +426,10 @@ function signals(world: World, dt: number): void {
   const P = programOf(world, C.body[cells[0]]).program;
   const p = P.params;
   const types = P.types;
+  const io = p.ionic;
+  // charged morphogens travel through gap junctions (bio.electric); voltage comes from ion fluxes
+  const D0 = io && io.charge[0] ? 0 : p.diffusion[0], D1 = io && io.charge[1] ? 0 : p.diffusion[1], D2 = io && io.charge[2] ? 0 : p.diffusion[2];
+  const wk = Math.exp(-(p.woundDecay ?? 0.05) * dt);
   const maxD = Math.max(p.diffusion[0], p.diffusion[1], p.diffusion[2], p.energyDiffusion, p.vCoupling);
   const sub = Math.max(1, Math.ceil(dt * maxD * MAX_BONDS / 0.8));
   const h = dt / sub;
@@ -341,14 +452,16 @@ function signals(world: World, dt: number): void {
       const e = cells[i];
       const t = types[C.type[e]] ?? types[0];
       const expo = Math.max(0, 1 - C.nb[e] / 10);
-      m0[e] = Math.max(0, m0[e] + h * (p.diffusion[0] * d0[e] - (p.decay[0] + p.leak[0] * expo) * m0[e] + t.secrete[0]));
-      m1[e] = Math.max(0, m1[e] + h * (p.diffusion[1] * d1[e] - (p.decay[1] + p.leak[1] * expo) * m1[e] + t.secrete[1]));
-      m2[e] = Math.max(0, m2[e] + h * (p.diffusion[2] * d2[e] - (p.decay[2] + p.leak[2] * expo) * m2[e] + t.secrete[2]));
-      const v = V[e];
-      let dV = p.vCoupling * dv[e] + p.vBistable * 4 * v * (1 - v) * (v - 0.5) + p.vDriveRate * C.vd[e];
-      if (t.vClamp >= 0) dV += p.vClampRate * (t.vClamp - v);
-      const nv = v + h * dV;
-      V[e] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+      m0[e] = Math.max(0, m0[e] + h * (D0 * d0[e] - (p.decay[0] + p.leak[0] * expo) * m0[e] + t.secrete[0]));
+      m1[e] = Math.max(0, m1[e] + h * (D1 * d1[e] - (p.decay[1] + p.leak[1] * expo) * m1[e] + t.secrete[1]));
+      m2[e] = Math.max(0, m2[e] + h * (D2 * d2[e] - (p.decay[2] + p.leak[2] * expo) * m2[e] + t.secrete[2]));
+      if (!io) {
+        const v = V[e];
+        let dV = p.vCoupling * dv[e] + p.vBistable * 4 * v * (1 - v) * (v - 0.5) + p.vDriveRate * C.vd[e];
+        if (t.vClamp >= 0) dV += p.vClampRate * (t.vClamp - v);
+        const nv = v + h * dV;
+        V[e] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+      }
       const food = nutrient ? fs!.sample(nutrient, T.x[e], T.z[e]) : 1;
       const up = Math.min(h * p.uptake * food * (0.15 + expo), Math.max(0, 2 - E[e]));
       const keep = h * p.upkeep;
@@ -362,6 +475,7 @@ function signals(world: World, dt: number): void {
   for (let i = 0; i < cells.length; i++) {
     const e = cells[i];
     C.age[e] += dt;
+    C.w[e] *= wk;
     if (E[e] <= 0) {
       // starvation: the (non-positive) remainder is booked so the ledger stays exact
       world.ledger.transfer('energy', 'tissue', '@detritus', E[e]);
@@ -393,8 +507,8 @@ function decide(world: World): void {
     const nT = program.types.length;
     const type = C.type[e] < nT ? C.type[e] : 0;
     inBuf[0] = C.m0[e]; inBuf[1] = C.m1[e]; inBuf[2] = C.m2[e]; inBuf[3] = C.v[e];
-    inBuf[4] = C.surf[e]; inBuf[5] = C.nb[e] / MAX_BONDS; inBuf[6] = 1 - Math.exp(-C.age[e] / 20); inBuf[7] = C.energy[e] * 0.5;
-    for (let k = 0; k < nT; k++) inBuf[8 + k] = k === type ? 1 : 0;
+    inBuf[4] = C.surf[e]; inBuf[5] = C.nb[e] / MAX_BONDS; inBuf[6] = 1 - Math.exp(-C.age[e] / 20); inBuf[7] = C.energy[e] * 0.5; inBuf[8] = C.w[e];
+    for (let k = 0; k < nT; k++) inBuf[9 + k] = k === type ? 1 : 0;
     net.eval(inBuf, outBuf);
     const oV = 2 + nT;
     const vd = outBuf[oV];
@@ -440,7 +554,7 @@ function decide(world: World): void {
       const half = (C.energy[e] - p.divideCost) * 0.5;
       world.ledger.transfer('energy', 'tissue', '@heat', p.divideCost);
       const px = T.x[e], py = T.y[e], pz = T.z[e];
-      const init = { type: t.spawn >= 0 && t.spawn < nT ? t.spawn : type, v: C.v[e], m0: C.m0[e], m1: C.m1[e], m2: C.m2[e], energy: half, vd: C.vd[e] };
+      const init = { type: t.spawn >= 0 && t.spawn < nT ? t.spawn : type, v: C.v[e], m0: C.m0[e], m1: C.m1[e], m2: C.m2[e], energy: half, vd: C.vd[e], w: C.w[e] * 0.85 };
       const body = C.body[e];
       const d = spawnCell(world, body, px + dx * off, py + dy * off, pz + dz * off, init);
       // (columns may have been reallocated by spawn: re-read through the view objects)
@@ -453,6 +567,50 @@ function decide(world: World): void {
     }
   }
 }
+
+/**
+ * Give every connected piece of a body its own Body entity (same program). The piece holding the
+ * lowest cell id keeps the original body. Returns the number of new bodies.
+ */
+export function separatePieces(world: World): number {
+  const bonds = world.res<Bonds>('bonds');
+  const C = world.view(Cell);
+  const cells = world.query(Cell, Transform);
+  const root = new Map<number, number>();
+  const find = (a: number): number => { let r = a; while (root.get(r) !== r) r = root.get(r)!; root.set(a, r); return r; };
+  for (const e of cells) root.set(e, e);
+  for (let k = 0; k < bonds.n; k++) {
+    const a = bonds.a[k], b = bonds.b[k];
+    if (!root.has(a) || !root.has(b) || C.body[a] !== C.body[b]) continue;
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) root.set(Math.max(ra, rb), Math.min(ra, rb));
+  }
+  const keeper = new Map<number, number>(); // body -> root that keeps it
+  const moved = new Map<number, number>(); // root -> new body
+  let made = 0;
+  for (const e of cells) {
+    const r = find(e), body = world.view(Cell).body[e];
+    if (!keeper.has(body)) keeper.set(body, r);
+    if (keeper.get(body) === r) continue;
+    let nb = moved.get(r);
+    if (nb === undefined) {
+      const B = world.view(Body), T = world.view(Transform);
+      nb = world.spawn();
+      world.add(nb, Transform, { x: T.x[body], y: T.y[body], z: T.z[body] });
+      world.add(nb, Body, { program: B.program[body], rev: 0, born: world.tick });
+      moved.set(r, nb);
+      made++;
+    }
+    world.view(Cell).body[e] = nb;
+    world.view(Parent).id[e] = nb;
+  }
+  if (made) world.events.emit('tissue:fragment', { pieces: made + 1 });
+  return made;
+}
+const fragmenting = (world: World): boolean => {
+  const b = world.query(Body)[0];
+  return b !== undefined && !!(world.view(Body).program[b] as DevProgram).params.fragments;
+};
 
 export interface TissueOptions {
   order?: number;
@@ -474,10 +632,13 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
         const [nx, ny, nz, d] = p.plane;
         return nx * x + ny * y + nz * z > d;
       }
+      // slab [nx,ny,nz,d0,d1]: between two parallel planes; slabs: any of several
+      const slabs: number[][] | undefined = p.slabs ?? (p.slab ? [p.slab] : undefined);
+      if (slabs) return slabs.some(([nx, ny, nz, d0, d1]) => { const q = nx * x + ny * y + nz * z; return q > d0 && q < d1; });
       const dx = x - p.x, dy = y - p.y, dz = z - p.z;
       return dx * dx + dy * dy + dz * dz <= p.r * p.r;
     };
-    /** remove cells inside a sphere {x,y,z,r} or beyond a plane {plane:[nx,ny,nz,d]} */
+    /** remove cells inside a sphere {x,y,z,r}, beyond a plane {plane:[nx,ny,nz,d]} or inside slabs {slab:[nx,ny,nz,d0,d1]} */
     world.onCommand('tissue.cut', (p) => {
       const T = world.view(Transform);
       let n = 0;
@@ -488,6 +649,7 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
         }
       }
       world.events.emit('tissue:cut', { removed: n });
+      if (n && fragmenting(world)) { world.flush(); separatePieces(world); }
     });
     /** remove all cells of one fate */
     world.onCommand('tissue.ablate', (p) => {
@@ -530,13 +692,14 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
       world.events.emit('tissue:graft', { added: ids.length });
     });
     world.onCommand('tissue.program', (p) => {
-      const list = world.query(Body);
-      const body = p.body ?? list[0];
-      if (body === undefined || !world.has(body, Body)) return;
+      // no body given: every body in the world takes the program
       const B = world.view(Body);
-      B.program[body] = structuredClone(p.program);
-      B.rev[body]++;
-      world.events.emit('tissue:program', { body });
+      for (const body of p.body !== undefined ? [p.body] : world.query(Body)) {
+        if (!world.has(body, Body)) continue;
+        B.program[body] = structuredClone(p.program);
+        B.rev[body]++;
+        world.events.emit('tissue:program', { body });
+      }
     });
     /** restart development from a zygote (optionally with a new program) */
     world.onCommand('tissue.regrow', (p) => {
@@ -579,7 +742,7 @@ export function morphology(world: World, body?: Entity): Morphology {
   const C = world.view(Cell), T = world.view(Transform);
   const cells = world.query(Cell, Transform).filter((e) => body === undefined || C.body[e] === body);
   const n = cells.length;
-  const byType = [0, 0, 0, 0, 0, 0];
+  const byType = [0, 0, 0, 0, 0, 0, 0, 0];
   let cx = 0, cy = 0, cz = 0, v = 0, en = 0;
   for (const e of cells) {
     byType[C.type[e]]++;

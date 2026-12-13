@@ -166,3 +166,18 @@ export function meshVolume(m: Mesh): number {
   }
   return Math.abs(v) / 6;
 }
+
+/**
+ * Close-packed points inside an implicit surface, spaced so that grafted cells start near
+ * mechanical rest. `half` is the half-extent of the box searched.
+ */
+export function packPoints(f: Sdf, spacing: number, half: [number, number, number], max = Infinity): number[][] {
+  const pts: number[][] = [];
+  const nx = Math.ceil(half[0] / spacing) + 1, ny = Math.ceil(half[1] / (spacing * 0.87)) + 1, nz = Math.ceil(half[2] / (spacing * 0.82)) + 1;
+  for (let k = -nz; k <= nz; k++) for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx; i++) {
+    const x = (i + 0.5 * (j & 1) + 0.5 * (k & 1)) * spacing, y = j * spacing * 0.87, z = k * spacing * 0.82;
+    if (f(x, y, z) < 0) pts.push([x, y, z]);
+  }
+  const stride = Math.ceil(pts.length / max);
+  return stride > 1 ? pts.filter((_, i) => i % stride === 0) : pts;
+}

@@ -50,6 +50,22 @@ crowding, fate one-hot, …) to the program's CPPN and reads drives: divide, die
 voltage drive, polarity. The body shape is whatever that produces; the renderer skins it with an
 implicit surface meshed in a worker.
 
+## Bioelectricity
+
+`src/bio/bioelectric.ts` adds an `Ion` component (membrane voltage in mV, cytosolic Na⁺/K⁺/Cl⁻,
+channel-expression memory, junction open fraction) and one system, `bio.electric`, between tissue
+mechanics and signalling. It is active when the program has `params.ionic` (`IonicParams`): then
+`Cell.v` is no longer the abstract bistable variable but a depolarisation index derived from the
+ionic voltage, so rule networks keep reading `V` unchanged. Per tick: GHK fluxes and the Na/K pump
+per cell, a linearly implicit voltage step over the gap-junction graph, Nernst–Planck ion exchange
+through junctions, and electrodiffusion of morphogens whose `charge` is non-zero. Cell fates set
+channel expression through `CellType.perm`. Pharmacology lives in the `bioelectric` resource and is
+changed only by `bio.set`, `bio.gjPulse`, `bio.reset`.
+
+Tissue additions used by the organisms: `Cell.w` (wound signal set on neighbours of removed cells,
+a rule-network input), `params.fragments` (severed pieces become separate bodies),
+`CellType.thrust/swirl` (cilia), `params.dish/arena` (confinement), `bondNearby`, `packPoints`.
+
 ## Workers
 
 `src/workers/tasks.ts` is a table of pure functions over JSON/typed-array arguments. `WorkerPool.run(name, arg)`

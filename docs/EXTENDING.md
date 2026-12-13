@@ -30,6 +30,14 @@ registerOperator({
 - The operator appears in the Laws editor's "add operator" list automatically, with controls
   generated from `params`.
 
+## Add an ion channel, pump or drug
+
+Channel expression per fate is `CellType.perm` (multipliers on Na⁺/K⁺/Cl⁻ permeability); global
+drugs are fields of the `bioelectric` resource set through `bio.set`. To add a new transporter,
+add its flux to `membrane()` in `src/bio/bioelectric.ts` (it returns dV/dt and fills the three ion
+fluxes), add its parameters to `IonicParams`, and add a test in `tests/bio.test.ts` that checks it
+against a closed-form value. Expose a drug as a game intervention: `{ command: { type: 'bio.set', payload } }`.
+
 ## Add an agent type
 
 1. `defineComponent('Limpet', { fed: 'f32' }, { fed: 0 }, 'doc')` – its state.

@@ -15,7 +15,14 @@
 - UI numbers must be computed. If a measurement is unavailable, show nothing rather than a placeholder.
 - Tuning scripts: `bench/tune.ts` (tissue programs), `bench/games.ts` (game dynamics, resonance paths).
 
+- Tuning scripts for the organisms are not in the repo; `tests/bio.test.ts` holds the behaviours that must keep working.
+  The planarian is sensitive to `headBelow`/`tailAbove`, the wound window and `ionic.gjSurface/memGain/charge` in `src/games/planaria.ts`.
+- BETSE is BSD-2; equations were reimplemented from `betse/science/sim_toolbox.py`, not copied. Keep the attribution header in `src/bio/bioelectric.ts`.
+
 ## Open work
+
+0. Bioelectric organisms: make two-headedness persist across re-cutting (needs a stronger trunk voltage memory);
+   wire `xenoDomain` into the Evolution editor; add Ca²⁺ and an extracellular compartment to `src/bio`.
 
 1. Run the WebGPU reaction-diffusion path on a GPU machine; port the field law stack to WGSL
    (`toWGSL` already emits expressions).

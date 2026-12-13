@@ -226,7 +226,7 @@ export class App {
     if (v) {
       e.viewopts.append(
         h('span', { class: 'lbl' }, 'show'),
-        select([['fate', 'cell fate'], ['voltage', 'voltage V'], ['m0', 'morphogen m0'], ['m1', 'morphogen m1'], ['m2', 'morphogen m2'], ['energy', 'energy']], v.options.channel, (c) => { v.options.channel = c as any; this.skinAt = 0; }),
+        select([['fate', 'cell fate'], ['voltage', 'voltage V'], ['m0', 'morphogen m0'], ['m1', 'morphogen m1'], ['m2', 'morphogen m2'], ['energy', 'energy'], ['vmem', 'membrane voltage (mV)'], ['gj', 'gap junctions open'], ['wound', 'wound signal']], v.options.channel, (c) => { v.options.channel = c as any; this.skinAt = 0; }),
         ...(['skin', 'cells', 'bonds'] as const).map((k) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: v.options[k], onchange: (ev: Event) => { v.options[k] = (ev.target as HTMLInputElement).checked; this.skinAt = 0; } }), k)),
         button('frame', () => v.frame(morphology(this.world).maxRadius), 'mini'),
       );
