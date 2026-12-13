@@ -7,7 +7,7 @@ import { Bonds, Body, Cell, DevProgram } from '../morpho/tissue';
 import { Mesh } from '../morpho/sdf';
 
 export type CellChannel = 'fate' | 'voltage' | 'm0' | 'm1' | 'm2' | 'energy' | 'vmem' | 'gj' | 'wound';
-export interface TissueViewOptions { channel: CellChannel; cells: boolean; bonds: boolean; skin: boolean }
+export interface TissueViewOptions { channel: CellChannel; cells: boolean; bonds: boolean; skin: boolean; /** display-only life: bobbing, breathing, beating cilia, drifting motes. Never touches world state. */ motion: boolean }
 
 const RAMP = (t: number, out: THREE.Color) => {
   // ink -> teal -> amber -> white: perceptually ordered instrument ramp
@@ -27,7 +27,14 @@ export class TissueView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
   readonly controls: OrbitControls;
-  options: TissueViewOptions = { channel: 'fate', cells: true, bonds: false, skin: true };
+  options: TissueViewOptions = { channel: 'fate', cells: true, bonds: false, skin: true, motion: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches };
+  /** everything drawn from world coordinates; the display-only bob and tilt are applied to this group */
+  private life = new THREE.Group();
+  private motes: THREE.Points;
+  private moteSeed: Float32Array;
+  private uTime = { value: 0 };
+  private uAmp = { value: 0 };
+  private inv = new THREE.Matrix4();
   private cells: THREE.InstancedMesh;
   private bondLines: THREE.LineSegments;
   private skin: THREE.Mesh;
@@ -58,14 +65,32 @@ export class TissueView {
     this.cells = this.makeCells();
     this.bondLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x7fd8c8, transparent: true, opacity: 0.35 }));
     this.bondLines.frustumCulled = false;
-    this.scene.add(this.bondLines);
+    this.life.add(this.bondLines);
     this.skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
     this.skin = new THREE.Mesh(new THREE.BufferGeometry(), this.skinMat);
     this.skin.frustumCulled = false;
-    this.scene.add(this.skin);
+    // display-only: the skin breathes along its normals in travelling waves and glows faintly in its own colour
+    this.skinMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.uTime; sh.uniforms.uAmp = this.uAmp;
+      sh.vertexShader = 'uniform float uTime;\nuniform float uAmp;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n  transformed += normal * uAmp * (0.09 * sin(uTime * 1.1 + position.x * 0.45 + position.y * 0.3) + 0.05 * sin(uTime * 1.9 - position.y * 0.7 + position.z * 0.9));');
+      sh.fragmentShader = 'uniform float uTime;\nuniform float uAmp;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uAmp * (0.16 + 0.08 * sin(uTime * 0.9 + vViewPosition.x * 0.4));');
+    };
+    this.life.add(this.skin);
+    this.scene.add(this.life);
+    // suspended motes drifting through the medium (scenery, not simulated)
+    const N = 420, mp = new Float32Array(N * 3);
+    this.moteSeed = new Float32Array(N * 4);
+    for (let i = 0; i < N * 4; i++) this.moteSeed[i] = Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xa8fff0, size: 0.16, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
+    this.motes.frustumCulled = false;
+    this.scene.add(this.motes);
     this.marker = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 8, 40), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
     this.marker.visible = false;
-    this.scene.add(this.marker);
+    this.life.add(this.marker);
     // measuring rings: 5-unit graticule on the z=0 plane (a diagram, not scenery)
     const g = new THREE.Group();
     for (let r = 5; r <= 25; r += 5) {
@@ -80,7 +105,7 @@ export class TissueView {
     m.setColorAt(0, new THREE.Color(1, 1, 1));
     m.frustumCulled = false;
     m.count = 0;
-    this.scene.add(m);
+    this.life.add(m);
     return m;
   }
   resize(): void {
@@ -107,12 +132,31 @@ export class TissueView {
     }
   }
   render(world: World): void {
+    // display-only clock; eases in and out so toggling motion never jumps
+    const t = performance.now() / 1000;
+    this.uTime.value = t;
+    this.uAmp.value += ((this.options.motion ? 1 : 0) - this.uAmp.value) * 0.08;
+    const a = this.uAmp.value;
+    this.life.position.set(a * 0.25 * Math.sin(t * 0.31), a * 0.2 * Math.sin(t * 0.23 + 1.3), a * 0.45 * Math.sin(t * 0.47));
+    this.life.rotation.set(a * 0.035 * Math.sin(t * 0.29), a * 0.03 * Math.sin(t * 0.37 + 0.7), a * 0.02 * Math.sin(t * 0.19));
+    this.life.updateMatrixWorld(true);
+    this.motes.visible = a > 0.02;
+    if (this.motes.visible) {
+      const pos = this.motes.geometry.getAttribute('position') as THREE.BufferAttribute, s = this.moteSeed, R = 34;
+      for (let i = 0; i < pos.count; i++) {
+        const sx = s[4 * i], sy = s[4 * i + 1], sz = s[4 * i + 2], sp = 0.3 + s[4 * i + 3];
+        // slow upward drift with a meander, wrapped inside a box around the dish
+        pos.setXYZ(i, (sx - 0.5) * 2 * R + 1.2 * Math.sin(t * 0.21 * sp + sx * 40), (sy - 0.5) * 2 * R + 1.2 * Math.cos(t * 0.17 * sp + sy * 40), ((sz * 28 + t * 0.35 * sp) % 28) - 10);
+      }
+      pos.needsUpdate = true;
+      (this.motes.material as THREE.PointsMaterial).opacity = 0.5 * a;
+    }
     const body = world.query(Body)[0];
     const program = body !== undefined ? (world.view(Body).program[body] as DevProgram) : null;
     const list = world.query(Cell, Transform);
     const T = world.view(Transform);
     if (list.length > this.cap) {
-      this.scene.remove(this.cells);
+      this.life.remove(this.cells);
       this.cells.dispose();
       this.cap = Math.max(this.cap * 2, list.length);
       this.cells = this.makeCells();
@@ -122,9 +166,16 @@ export class TissueView {
     this.ids = showCells ? (list as number[]).slice() : [];
     if (showCells) {
       const scale = this.options.skin ? r * 0.55 : r * 1.05;
+      const C = world.view(Cell), types = program!.types, t = this.uTime.value, amp = this.uAmp.value;
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
-        this.tmpM.makeScale(scale, scale, scale).setPosition(T.x[e], T.y[e], T.z[e]);
+        const x = T.x[e], y = T.y[e], z = T.z[e];
+        // display-only: cells breathe in a wave that travels along the body; ciliated cells beat fast
+        const ph = x * 0.45 + y * 0.3 + C.body[e] * 1.7;
+        const beat = (types[C.type[e]] as any)?.thrust ? 0.22 * Math.sin(t * 11 + e * 2.4) : 0;
+        const k = scale * (1 + amp * (0.1 * Math.sin(t * 1.1 + ph) + beat));
+        const w = amp * 0.07;
+        this.tmpM.makeScale(k, k, k).setPosition(x + w * Math.sin(t * 0.9 + ph * 1.3), y + w * Math.cos(t * 0.8 + ph), z + amp * 0.1 * Math.sin(t * 1.1 + ph));
         this.cells.setMatrixAt(i, this.tmpM);
         this.cells.setColorAt(i, this.colorOf(world, e, program!, this.tmpC));
       }
@@ -204,6 +255,8 @@ export class TissueView {
   private setRay(clientX: number, clientY: number): void {
     const r = this.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
+    // into world-state coordinates: undo the display-only bob and tilt
+    this.ray.ray.applyMatrix4(this.inv.copy(this.life.matrixWorld).invert());
   }
   /** entity id of the cell under the pointer, or -1 */
   pick(world: World, clientX: number, clientY: number): number {
