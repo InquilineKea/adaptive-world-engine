@@ -1,0 +1,8 @@
+{
+ "game": "immune",
+ "seed": 1,
+ "config": {
+  "leukocytes": 1,
+  "recruitment": 0.15
+ }
+}

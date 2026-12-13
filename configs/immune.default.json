@@ -1,0 +1,12 @@
+{
+ "game": "immune",
+ "seed": 1,
+ "config": {
+  "size": 72,
+  "pathogens": 14,
+  "leukocytes": 6,
+  "replication": 0.5,
+  "recruitment": 1,
+  "chemotaxis": 2.5
+ }
+}

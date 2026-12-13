@@ -1,3 +1,4 @@
+import { compileScalar } from '../laws/expr';
 import { World } from '../kernel/world';
 import { Rng } from '../kernel/rng';
 import { mutateCppn, randomCppn } from '../alife/cppn';
@@ -94,9 +95,30 @@ registerObjective({
   },
 });
 
+/** Variables available to a custom objective expression (all measured from the developed body). */
+export const OBJECTIVE_VARS = ['cells', 'stem', 'organiser', 'tip', 'limb', 'rg', 'maxRadius', 'anisotropy', 'components', 'cycles', 'bonds', 'meanV', 'energy'];
+export function objectiveVars(m: Morphology): number[] {
+  return [m.cells, m.byType[0] ?? 0, m.byType[1] ?? 0, m.byType[2] ?? 0, m.byType[3] ?? 0, m.rg, m.maxRadius, m.anisotropy, m.components, m.cycles, m.bonds, m.meanV, m.energy];
+}
+const exprCache = new Map<string, (...a: number[]) => number>();
+/**
+ * Resolve an objective id. `expr:<source>` is a user-written fitness in the safe expression
+ * language over OBJECTIVE_VARS, e.g. `expr:limb / cells * (components == 1)`. Being a string it
+ * travels to workers unchanged.
+ */
+export function resolveObjective(id: string): Objective {
+  if (id.startsWith('expr:')) {
+    const src = id.slice(5);
+    let fn = exprCache.get(src);
+    if (!fn) exprCache.set(src, (fn = compileScalar(src, OBJECTIVE_VARS)));
+    return { id, label: 'custom', doc: src, score: (_p, _s, m) => { const v = fn!(...objectiveVars(m)); return Number.isFinite(v) ? v : 0; } };
+  }
+  return objectives.get(id) ?? objectives.get('limbs')!;
+}
+
 export function evaluateProgram(program: DevProgram, seed: number, objective = 'limbs', ticks = 600): Evaluation {
   const { world, m } = develop(program, seed, ticks);
-  const o = objectives.get(objective) ?? objectives.get('limbs')!;
+  const o = resolveObjective(objective);
   const info = { cells: m.cells, limb: m.byType[3], rg: m.rg, anisotropy: m.anisotropy, pieces: m.components };
   // behaviour space: (elongation, limb fraction, size), each in [0,1]
   const behavior = [Math.min(0.999, m.anisotropy), Math.min(0.999, m.cells ? m.byType[3] / m.cells : 0), Math.min(0.999, m.cells / 900)];

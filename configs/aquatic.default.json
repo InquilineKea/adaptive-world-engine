@@ -1,0 +1,12 @@
+{
+ "game": "aquatic",
+ "seed": 1,
+ "config": {
+  "size": 96,
+  "founders": 60,
+  "light": 0.05,
+  "current": 0.6,
+  "reefs": 5,
+  "agents": {}
+ }
+}

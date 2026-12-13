@@ -238,6 +238,11 @@ export const immuneGame = registerGame<ImmuneConfig>({
       for (const e of world.query(Leukocyte)) if (!L.player[e] && world.rng('immune').chance(s.fraction ?? 1)) world.despawn(e);
     });
   },
+  liveParams: [
+    { key: 'replication', label: 'pathogen replication yield', min: 0, max: 2 },
+    { key: 'recruitment', label: 'leukocyte recruitment', min: 0, max: 4 },
+    { key: 'chemotaxis', label: 'chemotactic turning', min: 0, max: 8 },
+  ],
   metrics: ['immune.pathogens', 'immune.leukocytes', 'immune.health', 'immune.chemokine', 'immune.kills'],
   interventions: [
     { id: 'second-wave', label: 'Second infection', doc: '12 new pathogens at the centre.', command: { type: 'immune.infect', payload: { count: 12, x: 0, y: 0 } } },

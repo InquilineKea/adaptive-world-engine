@@ -504,6 +504,31 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
       if (!col || !['v', 'm0', 'm1', 'm2'].includes(p.channel)) return;
       for (const e of world.query(Cell, Transform)) if (inRegion(p, T.x[e], T.y[e], T.z[e])) col[e] = p.value;
     });
+    /**
+     * Graft cells at given points {points:[[x,y,z]...], type, body?}: lets L-systems, graph
+     * grammars and implicit surfaces provide a scaffold that the developmental program then
+     * maintains, remodels or resorbs. Points closer than 1.4 r0 are bonded.
+     */
+    world.onCommand('tissue.graft', (p) => {
+      const list = world.query(Body);
+      const body = p.body ?? list[0];
+      if (body === undefined || !world.has(body, Body)) return;
+      const program = world.view(Body).program[body] as DevProgram;
+      const room = Math.max(0, program.params.maxCells - world.query(Cell).length);
+      const pts: number[][] = (p.points ?? []).slice(0, room);
+      const ids = pts.map((q) => spawnCell(world, body, q[0], q[1], q[2], { type: p.type ?? 0, v: 0, energy: 1 }));
+      const lim = (1.4 * program.params.r0) ** 2;
+      const bonds = world.res<Bonds>('bonds');
+      for (let i = 0; i < pts.length; i++) {
+        let made = 0;
+        for (let j = i + 1; j < pts.length && made < 4; j++) {
+          const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2 + (pts[i][2] - pts[j][2]) ** 2;
+          if (d <= lim) { bonds.add(ids[i], ids[j]); made++; }
+        }
+      }
+      world.ledger.transfer('energy', '@environment', 'tissue', ids.length);
+      world.events.emit('tissue:graft', { added: ids.length });
+    });
     world.onCommand('tissue.program', (p) => {
       const list = world.query(Body);
       const body = p.body ?? list[0];

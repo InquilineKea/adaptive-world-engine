@@ -1,0 +1,7 @@
+{
+ "game": "morpho",
+ "seed": 1,
+ "config": {
+  "program": "urchin"
+ }
+}

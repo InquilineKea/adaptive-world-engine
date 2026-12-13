@@ -1,0 +1,8 @@
+{
+ "game": "aquatic",
+ "seed": 1,
+ "config": {
+  "light": 0.02,
+  "current": 0.5
+ }
+}

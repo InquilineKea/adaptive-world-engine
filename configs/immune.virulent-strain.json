@@ -1,0 +1,8 @@
+{
+ "game": "immune",
+ "seed": 1,
+ "config": {
+  "replication": 0.9,
+  "pathogens": 10
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "game": "aquatic",
+ "seed": 1,
+ "config": {
+  "light": 0.05,
+  "current": 0.1,
+  "reefs": 9
+ }
+}
