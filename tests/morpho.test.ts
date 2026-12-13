@@ -176,3 +176,23 @@ describe('tissue morphogenesis', () => {
     expect(w.ledger.balance('energy', 'tissue')).toBeCloseTo(e, 2);
   });
 });
+
+describe('network geometry of the bond graph', () => {
+  it('reports consistent Betti numbers, a positive spectral gap and a Fiedler mode that splits the body', async () => {
+    const { tissueGeometry } = await import('../src/analysis/geometry');
+    const { createWorld } = await import('../src/games');
+    const { Cell } = await import('../src/morpho/tissue');
+    const w = createWorld('planaria', {}, 1);
+    w.run(400);
+    const g = tissueGeometry(w), cells = w.query(Cell);
+    expect(g.cells).toBe(cells.length);
+    expect(g.b1).toBe(g.edges - g.cells + g.b0);
+    expect(g.gap).toBeGreaterThan(0);
+    const low = cells.filter((e) => g.mode1[e] < 0.5).length / cells.length;
+    expect(low).toBeGreaterThan(0.2);
+    expect(low).toBeLessThan(0.8);
+    w.command('tissue.cut', { slab: [1, 0, 0, 0, 1.2] });
+    w.run(3);
+    expect(tissueGeometry(w).b0).toBeGreaterThan(g.b0);
+  });
+});

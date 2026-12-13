@@ -1,4 +1,5 @@
 import { Ion } from '../bio/bioelectric';
+import { TissueGeometry, tissueGeometry } from '../analysis/geometry';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Transform } from '../kernel/hierarchy';
@@ -6,7 +7,7 @@ import { World } from '../kernel/world';
 import { Bonds, Body, Cell, DevProgram } from '../morpho/tissue';
 import { Mesh } from '../morpho/sdf';
 
-export type CellChannel = 'fate' | 'voltage' | 'm0' | 'm1' | 'm2' | 'energy' | 'vmem' | 'gj' | 'wound';
+export type CellChannel = 'fate' | 'voltage' | 'm0' | 'm1' | 'm2' | 'energy' | 'vmem' | 'gj' | 'wound' | 'mode1' | 'mode2' | 'curvature';
 export interface TissueViewOptions { channel: CellChannel; cells: boolean; bonds: boolean; skin: boolean; /** display-only life: bobbing, breathing, beating cilia, drifting motes. Never touches world state. */ motion: boolean }
 
 const RAMP = (t: number, out: THREE.Color) => {
@@ -115,6 +116,14 @@ export class TissueView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
+  private geo: { world: World; tick: number; cells: number; at: number; g: TissueGeometry } | null = null;
+  /** bond-graph geometry for the spectral and curvature channels, recomputed at most twice a second when the world has changed */
+  private geometry(world: World): TissueGeometry {
+    const c = this.geo, cells = world.query(Cell).length, now = performance.now();
+    if (c && c.world === world && (c.tick === world.tick || (c.cells === cells && now - c.at < 500))) return c.g;
+    this.geo = { world, tick: world.tick, cells, at: now, g: tissueGeometry(world) };
+    return this.geo.g;
+  }
   /** color of a cell under the current channel; shared by spheres and skin */
   private colorOf(world: World, e: number, program: DevProgram, out: THREE.Color): THREE.Color {
     const C = world.view(Cell);
@@ -129,6 +138,9 @@ export class TissueView {
       // membrane voltage on a fixed scale, -90 mV (dark) to +30 mV (bright); worlds without ions fall back to V
       case 'vmem': return RAMP(world.has(e, Ion) ? (world.view(Ion).vm[e] + 90) / 120 : C.v[e], out);
       case 'gj': return RAMP(world.has(e, Ion) ? world.view(Ion).gj[e] : 0, out);
+      case 'mode1': return RAMP(this.geometry(world).mode1[e] ?? 0.5, out);
+      case 'mode2': return RAMP(this.geometry(world).mode2[e] ?? 0.5, out);
+      case 'curvature': { const g = this.geometry(world), [lo, hi] = g.curvatureRange; return RAMP(((g.curvature[e] ?? 0) - lo) / (hi - lo || 1), out); }
     }
   }
   render(world: World): void {

@@ -355,3 +355,94 @@ export function symmetricEigen(A: ArrayLike<number>, n: number, wantVectors = fa
   const order = [...Array(n).keys()].sort((i, j) => a[i * n + i] - a[j * n + j]);
   return { values: order.map((i) => a[i * n + i]), vectors: V ? order.map((i) => { const v = new Float64Array(n); for (let k = 0; k < n; k++) v[k] = V[k * n + i]; return v; }) : [] };
 }
+
+// ---------------------------------------------------------------------------
+// Koopman spectrum by Hankel dynamic mode decomposition
+// ---------------------------------------------------------------------------
+export interface KoopmanMode { re: number; im: number; modulus: number; /** cycles per unit time */ freq: number; /** e-folding rate per unit time (negative = decaying) */ growth: number }
+/**
+ * Hankel DMD of one observable: delay-embed the series in `order` dimensions and fit the best
+ * linear map advancing the embedding one sample. For a scalar observable that map is a companion
+ * matrix, so its eigenvalues (the Koopman eigenvalue estimates) are the roots of the fitted
+ * linear-prediction polynomial. `error` is the relative one-step prediction error of the fit.
+ */
+export function hankelDMD(v: ArrayLike<number>, dt: number, order = 8): { modes: KoopmanMode[]; error: number } {
+  const n = v.length, d = Math.max(1, Math.min(order, Math.floor((n - 1) / 3)));
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += v[i];
+  mean /= n;
+  const x = Float64Array.from(v as ArrayLike<number>, (q) => q - mean);
+  // normal equations for x[t] = Σ c[j] x[t-1-j]
+  const G = new Float64Array(d * d), b = new Float64Array(d);
+  for (let t = d; t < n; t++)
+    for (let i = 0; i < d; i++) {
+      b[i] += x[t] * x[t - 1 - i];
+      for (let j = i; j < d; j++) G[i * d + j] += x[t - 1 - i] * x[t - 1 - j];
+    }
+  let tr = 0;
+  for (let i = 0; i < d; i++) { tr += G[i * d + i]; for (let j = 0; j < i; j++) G[i * d + j] = G[j * d + i]; }
+  if (tr <= 0) return { modes: [], error: 0 };
+  for (let i = 0; i < d; i++) G[i * d + i] += 1e-10 * tr;
+  // Gaussian elimination with partial pivoting
+  const c = Float64Array.from(b);
+  for (let k = 0; k < d; k++) {
+    let p = k;
+    for (let i = k + 1; i < d; i++) if (Math.abs(G[i * d + k]) > Math.abs(G[p * d + k])) p = i;
+    if (p !== k) { for (let j = 0; j < d; j++) { const s = G[k * d + j]; G[k * d + j] = G[p * d + j]; G[p * d + j] = s; } const s = c[k]; c[k] = c[p]; c[p] = s; }
+    for (let i = k + 1; i < d; i++) { const f = G[i * d + k] / G[k * d + k]; for (let j = k; j < d; j++) G[i * d + j] -= f * G[k * d + j]; c[i] -= f * c[k]; }
+  }
+  for (let k = d - 1; k >= 0; k--) { for (let j = k + 1; j < d; j++) c[k] -= G[k * d + j] * c[j]; c[k] /= G[k * d + k]; }
+  let err = 0, tot = 0;
+  for (let t = d; t < n; t++) { let p = 0; for (let j = 0; j < d; j++) p += c[j] * x[t - 1 - j]; err += (x[t] - p) ** 2; tot += x[t] * x[t]; }
+  // roots of z^d − c0 z^(d−1) − … − c(d−1) by Durand–Kerner
+  const zr = new Float64Array(d), zi = new Float64Array(d);
+  for (let k = 0; k < d; k++) { zr[k] = 0.9 * Math.cos(0.4 + (2 * Math.PI * k) / d); zi[k] = 0.9 * Math.sin(0.4 + (2 * Math.PI * k) / d); }
+  for (let it = 0; it < 500; it++) {
+    let move = 0;
+    for (let k = 0; k < d; k++) {
+      let pr = 1, pi = 0;
+      for (let j = 0; j < d; j++) { const r = pr * zr[k] - pi * zi[k] - c[j], i2 = pr * zi[k] + pi * zr[k]; pr = r; pi = i2; }
+      let qr = 1, qi = 0;
+      for (let j = 0; j < d; j++) if (j !== k) { const ar = zr[k] - zr[j], ai = zi[k] - zi[j]; const r = qr * ar - qi * ai; qi = qr * ai + qi * ar; qr = r; }
+      const den = qr * qr + qi * qi || 1e-300, dr = (pr * qr + pi * qi) / den, di = (pi * qr - pr * qi) / den;
+      zr[k] -= dr; zi[k] -= di;
+      move += Math.abs(dr) + Math.abs(di);
+    }
+    if (move < 1e-13) break;
+  }
+  const modes: KoopmanMode[] = [];
+  for (let k = 0; k < d; k++) {
+    const m = Math.hypot(zr[k], zi[k]);
+    if (zi[k] < -1e-9 || m < 1e-9) continue; // keep one of each conjugate pair
+    modes.push({ re: zr[k], im: zi[k], modulus: m, freq: Math.atan2(zi[k], zr[k]) / (2 * Math.PI * dt), growth: Math.log(m) / dt });
+  }
+  modes.sort((p, q) => q.modulus - p.modulus);
+  return { modes, error: tot ? Math.sqrt(err / tot) : 0 };
+}
+
+registerAnalysis({
+  id: 'spectrum.koopman',
+  label: 'Koopman modes (DMD)',
+  doc: 'Hankel dynamic mode decomposition of a recorded metric: the best linear map on a delay embedding of the series. Each eigenvalue is a mode with a frequency and a growth or decay rate, which the Fourier spectrum cannot separate. A linear fit: check the one-step error before trusting the modes.',
+  params: [{ key: 'metric', label: 'metric', default: '' }, { key: 'order', label: 'delays', default: 8 }],
+  run({ series, params, world }) {
+    const id = params.metric || Object.keys(series)[0];
+    const s = series[id];
+    if (!s || s.v.length < 32) return { values: [], note: 'needs at least 32 recorded samples of the metric' };
+    const dt = ((s.t[s.t.length - 1] - s.t[0]) / (s.t.length - 1)) * world.dt;
+    const r = hankelDMD(s.v, dt, Math.max(2, Math.min(24, Math.round(Number(params.order) || 8))));
+    const lead = r.modes[0], osc = r.modes.find((m) => m.freq > 0);
+    const byFreq = [...r.modes].sort((p, q) => p.freq - q.freq);
+    return {
+      values: [
+        { label: 'modes', value: r.modes.length },
+        { label: 'slowest mode: growth rate', value: lead?.growth ?? 0, unit: '1/time' },
+        { label: 'slowest oscillating mode: frequency', value: osc?.freq ?? 0, unit: '1/time' },
+        { label: 'slowest oscillating mode: growth rate', value: osc?.growth ?? 0, unit: '1/time' },
+        { label: 'one-step prediction error', value: r.error },
+      ],
+      curves: [{ label: `|λ| by mode frequency, ${metricById(id)?.label ?? id}`, x: byFreq.map((m) => m.freq), y: byFreq.map((m) => m.modulus), xLabel: 'frequency', yLabel: '|λ|' }],
+      note: 'modes with |λ| near 1 persist; |λ| < 1 decay; |λ| > 1 grow over the recorded window',
+    };
+  },
+});

@@ -8,6 +8,8 @@ import './ui/editors/entities';
 import './ui/editors/operators';
 import './ui/editors/behavior';
 import './ui/editors/experiments';
+import './analysis/geometry';
+import './analysis/transport';
 import '../examples/tidepool'; // the worked extension example from docs/EXTENDING.md
 import { App } from './ui/app';
 

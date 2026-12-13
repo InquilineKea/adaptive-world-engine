@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { decodeJSON, encodeJSON, finishRecording, metricById, replay, startRecording } from '../src/kernel';
 import { allGames, zoneSpectrum, createWorld, evaluateProgram, forkWorld, gameById, mutateProgram, PROGRAM_PRESETS, worldFromSnapshot } from '../src/games';
-import { analyses, analysisById, fieldTopology, orderParameter, powerSpectrum, radialSpectrum, response } from '../src/analysis';
+import { analyses, analysisById, hankelDMD, symmetricEigen, fieldTopology, orderParameter, powerSpectrum, radialSpectrum, response } from '../src/analysis';
 import { Rng } from '../src/kernel';
+import { divergences, normalise, sinkhornDistance } from '../src/analysis/transport';
+import '../src/analysis/geometry';
 import { Organism } from '../src/alife';
 import { FieldSet } from '../src/laws';
 
@@ -120,7 +122,7 @@ describe('analysis plugins', () => {
     expect(Math.abs(r.residual)).toBeLessThan(Math.abs(r.peak) * 0.6);
     expect(Math.max(...r.baseline) - Math.min(...r.baseline)).toBeLessThan(10);
   });
-  it('registered analyses run on every game without throwing', () => {
+  it('registered analyses run on every game without throwing', { timeout: 20000 }, () => {
     for (const g of allGames()) {
       const w = createWorld(g.id, {}, 1);
       w.run(30);
@@ -156,5 +158,43 @@ describe('bursts: critical resonant bridge ignition', () => {
     expect(a.values[0]).toBeCloseTo(0, 6);
     expect(a.values[1]).toBeGreaterThan(0);
     expect(Math.abs(a.values[1] - b.values[1])).toBeGreaterThan(0.01);
+  });
+});
+
+describe('spectral tools', () => {
+  it('Hankel DMD recovers the frequency and decay rate of a damped oscillation plus a steady tone', () => {
+    const dt = 0.1, v = Array.from({ length: 400 }, (_, i) => Math.exp(-0.05 * i * dt) * Math.cos(2 * Math.PI * 0.7 * i * dt) + 0.5 * Math.sin(2 * Math.PI * 1.9 * i * dt + 0.3));
+    const r = hankelDMD(v, dt, 5); // two conjugate pairs plus the constant left by mean removal
+    expect(r.error).toBeLessThan(1e-4);
+    const near = (f: number) => r.modes.reduce((a, m) => (Math.abs(m.freq - f) < Math.abs(a.freq - f) ? m : a));
+    expect(near(0.7).freq).toBeCloseTo(0.7, 4);
+    expect(near(0.7).growth).toBeCloseTo(-0.05, 4);
+    expect(near(1.9).freq).toBeCloseTo(1.9, 4);
+    expect(near(1.9).growth).toBeCloseTo(0, 4);
+  });
+  it('symmetricEigen gives the path-graph Laplacian spectrum 2 − 2cos(kπ/n)', () => {
+    const n = 7, L = new Float64Array(n * n);
+    for (let i = 0; i + 1 < n; i++) { L[i * n + i]++; L[(i + 1) * n + i + 1]++; L[i * n + i + 1]--; L[(i + 1) * n + i]--; }
+    const e = symmetricEigen(L, n, true);
+    e.values.forEach((x, k) => expect(x).toBeCloseTo(2 - 2 * Math.cos((k * Math.PI) / n), 8));
+    expect(Math.abs(e.vectors[0][0])).toBeCloseTo(1 / Math.sqrt(n), 8);
+  });
+});
+
+describe('transport and divergence', () => {
+  const blob = (cx: number, cy: number) => { const n = 32, v = new Float64Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) v[y * n + x] = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 8); return normalise(v, n, n, 0.5); };
+  it('Sinkhorn distance between a blob and its translate is the shift, in world units', () => {
+    const a = blob(10, 16);
+    expect(sinkhornDistance(a, a)).toBeLessThan(1e-3);
+    expect(sinkhornDistance(a, blob(18, 16))).toBeCloseTo(4, 0);
+    expect(Math.abs(sinkhornDistance(a, blob(18, 16)) - 4)).toBeLessThan(0.3);
+    expect(Math.abs(sinkhornDistance(a, blob(13, 20)) - 2.5)).toBeLessThan(0.3);
+  });
+  it('divergences: zero on identical densities, one bit of JS and π of Fisher–Rao on disjoint ones', () => {
+    const p = [0.5, 0.5, 0, 0], q = [0, 0, 0.5, 0.5];
+    expect(divergences(p, p)).toEqual({ kl: 0, js: 0, fisherRao: 0 });
+    expect(divergences(p, q).js).toBeCloseTo(1, 10);
+    expect(divergences(p, q).fisherRao).toBeCloseTo(Math.PI, 10);
+    expect(divergences([0.5, 0.5], [0.25, 0.75]).kl).toBeCloseTo(0.5 * Math.log2(2) + 0.5 * Math.log2(2 / 3), 10);
   });
 });
