@@ -66,7 +66,7 @@ function xenoProgram(d: XenoDesign, dish: number): DevProgram {
     cppn: createCppn(cellInputs(3), cellOutputs(3)), types,
     params: {
       ...structuredClone(DEFAULT_PARAMS), upkeep: 0, uptake: 0, divideProb: 0, dieProb: 0, switchProb: 0, decisionInterval: 1000, maxCells: 4000,
-      dish: 0.9, arena: dish, ionic: { ...IONIC_XENOPUS, vHyp: -110, vDep: -40 },
+      dish: 0.9, arena: dish, fragments: true, ionic: { ...IONIC_XENOPUS, vHyp: -110, vDep: -40 },
     },
   };
 }
@@ -224,6 +224,10 @@ export const xenobotGame = registerGame<XenoConfig>({
     world.setResource('xeno', st);
     world.addSystem({ name: 'xeno.replicate', order: 13, update: replicate });
     /** {n}: scatter n more loose cells */
+    // the loose pool is one body made of unbonded cells: it must not be split into pieces
+    world.setResource('tissue.unsplit', [st.pool]);
+    // a cut bot becomes two bots of the same generation
+    world.events.on('tissue:fragment', (ev: any) => { const s = world.res<XenoState>('xeno'); for (const [nb, body] of ev.from) if (s.generation[body] !== undefined) s.generation[nb] = s.generation[body]; });
     world.onCommand('xeno.feed', (p) => scatter(world, st.pool, p.n ?? 150, config.dish, world.rng('xeno'), []));
   },
   metrics: ['xeno.bots', 'xeno.offspring', 'xeno.generation', 'xeno.loose', 'xeno.pile', 'bio.vmem', 'tissue.cells'],

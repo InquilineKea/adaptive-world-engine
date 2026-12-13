@@ -163,3 +163,20 @@ describe('xenobots', () => {
     expect(a.hash()).toBe(b.hash());
   });
 });
+
+describe('slicing cuts keep both pieces', () => {
+  it('a sliced xenobot becomes two swimmers, the loose-cell pool is untouched, and the run stays deterministic', () => {
+    const w = createWorld('xenobots', {}, 1);
+    w.run(200);
+    const before = xenoReport(w);
+    w.command('tissue.cut', { slab: [1, 0, 0, 11, 12.4] });
+    w.run(5);
+    const after = xenoReport(w);
+    expect(after.bots).toBe(before.bots + 1);
+    expect(after.loose).toBe(before.loose);
+    const twin = worldFromSnapshot(w.snapshot());
+    w.run(300); twin.run(300);
+    expect(twin.hash()).toBe(w.hash());
+    expect(xenoReport(w).bots).toBeGreaterThanOrEqual(after.bots);
+  });
+});

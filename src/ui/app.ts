@@ -1,7 +1,7 @@
 import { Transform } from '../kernel/hierarchy';
 import { decodeJSON, encodeJSON, finishRecording, metricById, replay, RunRecord, Snapshot, startRecording, Tracker, World } from '../kernel';
 import { allGames, createWorld, GameDef, gameById, worldFromSnapshot } from '../games';
-import { morphology } from '../morpho/tissue';
+import { Body, Cell, DevProgram, morphology } from '../morpho/tissue';
 import { FieldView } from '../render/fieldView';
 import { createRD, RD_PRESETS, RDSim, RDSpec } from '../render/gpuField';
 import { TissueView } from '../render/tissueView';
@@ -25,7 +25,7 @@ export const registerEditor = (e: Editor) => void editors.push(e);
 export interface Tool { id: string; label: string; hint: string; views: ('tissue' | 'field')[]; needs?: string }
 export const TOOLS: Tool[] = [
   { id: 'orbit', label: 'Orbit', hint: 'Drag to orbit, wheel to zoom, click a cell to inspect it', views: ['tissue'] },
-  { id: 'scalpel', label: 'Scalpel', hint: 'Drag a line across the body: the smaller side is amputated', views: ['tissue'] },
+  { id: 'scalpel', label: 'Scalpel', hint: 'Drag a line across the body: the smaller side is amputated (worms and xenobots are cut in two)', views: ['tissue'] },
   { id: 'biopsy', label: 'Biopsy', hint: 'Click to remove a ball of cells', views: ['tissue'] },
   { id: 'pen', label: 'V-pen', hint: 'Click to rewrite bioelectric memory (voltage) in a ball of cells', views: ['tissue'] },
   { id: 'select', label: 'Inspect', hint: 'Click an entity to inspect its components', views: ['field'] },
@@ -112,6 +112,11 @@ export class App {
     this.world.command(type, payload);
     if (mark) this.run.interventions.push({ tick: this.world.tick, type, payload });
     if (!this.playing) this.renderViews();
+  }
+  /** worlds whose severed pieces live on as separate bodies: the scalpel removes a slice instead of a side */
+  private keepsPieces(): boolean {
+    const b = this.world.query(Body)[0];
+    return b !== undefined && !!(this.world.view(Body).program[b] as DevProgram).params.fragments;
   }
   step(n = 1): void {
     const t0 = performance.now();
@@ -321,7 +326,17 @@ export class App {
       const moved = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
       if (this.tool === 'scalpel' && moved > 12) {
         const plane = v.strokePlane(w, s.x0, s.y0, s.x1, s.y1);
-        if (plane) this.command('tissue.cut', { plane }, true); else this.toast('the stroke missed the body');
+        if (!plane) { this.toast('the stroke missed the body'); return; }
+        if (!this.keepsPieces()) { this.command('tissue.cut', { plane }, true); return; }
+        // slice only the body under the stroke, so both of its halves live on
+        const spare = w.tryRes<number[]>('tissue.unsplit') ?? [];
+        let body = -1;
+        for (let i = 0; i <= 16 && body < 0; i++) {
+          const c = v.pick(w, s.x0 + ((s.x1 - s.x0) * i) / 16, s.y0 + ((s.y1 - s.y0) * i) / 16);
+          if (c >= 0 && !spare.includes(w.view(Cell).body[c])) body = w.view(Cell).body[c];
+        }
+        if (body < 0) { this.toast('the stroke missed the body'); return; }
+        this.command('tissue.cut', { slab: [plane[0], plane[1], plane[2], plane[3] - 0.7, plane[3] + 0.7], body }, true);
         return;
       }
       if (moved > 5) return;

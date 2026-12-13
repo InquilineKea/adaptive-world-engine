@@ -585,11 +585,14 @@ export function separatePieces(world: World): number {
     const ra = find(a), rb = find(b);
     if (ra !== rb) root.set(Math.max(ra, rb), Math.min(ra, rb));
   }
+  const unsplit = world.tryRes<number[]>('tissue.unsplit') ?? [];
+  const from: [number, number][] = [];
   const keeper = new Map<number, number>(); // body -> root that keeps it
   const moved = new Map<number, number>(); // root -> new body
   let made = 0;
   for (const e of cells) {
     const r = find(e), body = world.view(Cell).body[e];
+    if (unsplit.includes(body)) continue;
     if (!keeper.has(body)) keeper.set(body, r);
     if (keeper.get(body) === r) continue;
     let nb = moved.get(r);
@@ -599,12 +602,13 @@ export function separatePieces(world: World): number {
       world.add(nb, Transform, { x: T.x[body], y: T.y[body], z: T.z[body] });
       world.add(nb, Body, { program: B.program[body], rev: 0, born: world.tick });
       moved.set(r, nb);
+      from.push([nb, body]);
       made++;
     }
     world.view(Cell).body[e] = nb;
     world.view(Parent).id[e] = nb;
   }
-  if (made) world.events.emit('tissue:fragment', { pieces: made + 1 });
+  if (made) world.events.emit('tissue:fragment', { pieces: made + 1, from });
   return made;
 }
 const fragmenting = (world: World): boolean => {
@@ -638,18 +642,30 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
       const dx = x - p.x, dy = y - p.y, dz = z - p.z;
       return dx * dx + dy * dy + dz * dz <= p.r * p.r;
     };
-    /** remove cells inside a sphere {x,y,z,r}, beyond a plane {plane:[nx,ny,nz,d]} or inside slabs {slab:[nx,ny,nz,d0,d1]} */
+    /** remove cells inside a sphere {x,y,z,r}, beyond a plane {plane:[nx,ny,nz,d]} or inside slabs {slab:[nx,ny,nz,d0,d1]}; {body} limits the cut to one body */
     world.onCommand('tissue.cut', (p) => {
       const T = world.view(Transform);
       let n = 0;
+      // a slicing cut passes through bodies registered as unsplittable (e.g. a pool of loose cells)
+      const spare = p.slab || p.slabs ? world.tryRes<number[]>('tissue.unsplit') ?? [] : [];
+      const C = world.view(Cell);
       for (const e of world.query(Cell, Transform)) {
+        if (spare.includes(C.body[e])) continue;
+        if (p.body !== undefined && C.body[e] !== p.body) continue;
         if (inRegion(p, T.x[e], T.y[e], T.z[e])) {
           removeCell(world, e, 'cut');
           n++;
         }
       }
       world.events.emit('tissue:cut', { removed: n });
-      if (n && fragmenting(world)) { world.flush(); separatePieces(world); }
+      if (n && fragmenting(world)) {
+        world.flush();
+        // drop bonds of removed cells now: a new body entity may reuse one of their ids
+        const bonds = world.res<Bonds>('bonds');
+        bonds.filter((k) => world.alive[bonds.a[k]] === 1 && world.alive[bonds.b[k]] === 1);
+        bonds.buildAdj(world.nextId);
+        separatePieces(world);
+      }
     });
     /** remove all cells of one fate */
     world.onCommand('tissue.ablate', (p) => {
