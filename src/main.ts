@@ -10,6 +10,9 @@ import './ui/editors/behavior';
 import './ui/editors/experiments';
 import './analysis/geometry';
 import './analysis/transport';
+import './analysis/percolation';
+import './analysis/pseudo';
+import './analysis/hodge';
 import '../examples/tidepool'; // the worked extension example from docs/EXTENDING.md
 import { App } from './ui/app';
 

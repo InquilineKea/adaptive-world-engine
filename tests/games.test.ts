@@ -5,6 +5,9 @@ import { analyses, analysisById, hankelDMD, symmetricEigen, fieldTopology, order
 import { Rng } from '../src/kernel';
 import { divergences, normalise, sinkhornDistance } from '../src/analysis/transport';
 import '../src/analysis/geometry';
+import { sitePercolation, bondPercolation } from '../src/analysis/percolation';
+import { nonNormality, fitLinearMap } from '../src/analysis/pseudo';
+import { hodge, betti1, phaseComplex } from '../src/analysis/hodge';
 import { Organism } from '../src/alife';
 import { FieldSet } from '../src/laws';
 
@@ -196,5 +199,87 @@ describe('transport and divergence', () => {
     expect(divergences(p, q).js).toBeCloseTo(1, 10);
     expect(divergences(p, q).fisherRao).toBeCloseTo(Math.PI, 10);
     expect(divergences([0.5, 0.5], [0.25, 0.75]).kl).toBeCloseTo(0.5 * Math.log2(2) + 0.5 * Math.log2(2 / 3), 10);
+  });
+});
+
+describe('percolation', () => {
+  it('an uncorrelated random field first spans near the square-lattice site threshold 0.593', () => {
+    const n = 96, rng = new Rng(7);
+    let sum = 0;
+    for (let t = 0; t < 6; t++) sum += sitePercolation(Float64Array.from({ length: n * n }, () => rng.next()), n, n).spanning;
+    expect(Math.abs(sum / 6 - 0.593)).toBeLessThan(0.03);
+  });
+  it('a smooth gradient spans as soon as one row is full, far below the random threshold', () => {
+    const n = 32, r = sitePercolation(Float64Array.from({ length: n * n }, (_, k) => Math.floor(k / n)), n, n);
+    expect(r.spanning).toBeCloseTo(1 / n, 6);
+  });
+  it('bond percolation on a square lattice falls apart near one half', () => {
+    const n = 40, ea: number[] = [], eb: number[] = [];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { if (x + 1 < n) { ea.push(y * n + x); eb.push(y * n + x + 1); } if (y + 1 < n) { ea.push(y * n + x); eb.push((y + 1) * n + x); } }
+    const r = bondPercolation(n * n, ea, eb, 12, 40);
+    expect(Math.abs(r.pc - 0.5)).toBeLessThan(0.06);
+    expect(r.largest[r.largest.length - 1]).toBe(1);
+  });
+});
+
+describe('pseudospectra', () => {
+  it('a normal matrix has no transient growth and pseudospectral radius ρ + ε', () => {
+    const r = nonNormality([0.9, 0, 0, 0.5], 2);
+    expect(r.spectralRadius).toBeCloseTo(0.9, 6);
+    expect(r.departure).toBeCloseTo(0, 6);
+    expect(r.peakGrowth).toBe(1);
+    r.eps.forEach((e, i) => expect(r.radius[i]).toBeCloseTo(0.9 + e, 3));
+  });
+  it('a non-normal stable matrix amplifies before it decays, and its pseudospectra reach past the unit circle', () => {
+    const A = [0.9, 5, 0, 0.8], r = nonNormality(A, 2);
+    expect(r.spectralRadius).toBeCloseTo(0.9, 6);
+    expect(r.peakGrowth).toBeGreaterThan(10);
+    expect(r.peakStep).toBeGreaterThan(1);
+    expect(r.departure).toBeGreaterThan(0.9);
+    expect(r.radius[0]).toBeGreaterThan(1);
+    expect(r.kreiss).toBeGreaterThan(1);
+    expect(r.kreiss).toBeLessThanOrEqual(r.peakGrowth + 1e-6);
+    expect(r.powers[r.powers.length - 1]).toBeLessThan(r.peakGrowth);
+  });
+  it('recovers a known linear map from its trajectories', () => {
+    const x = [1, 0.3], a: number[] = [], b: number[] = [];
+    for (let t = 0; t < 300; t++) { a.push(x[0]); b.push(x[1]); const c = Math.cos(0.3), s = Math.sin(0.3); [x[0], x[1]] = [0.995 * (c * x[0] - s * x[1]), 0.995 * (s * x[0] + c * x[1])]; }
+    const fit = fitLinearMap([a, b])!, r = nonNormality(fit.A, fit.n);
+    expect(fit.error).toBeLessThan(0.02);
+    expect(r.spectralRadius).toBeCloseTo(0.995, 2);
+    expect(Math.abs(Math.atan2(r.eigenvalues[0].im, r.eigenvalues[0].re))).toBeCloseTo(0.3, 2);
+  });
+});
+
+describe('Hodge decomposition', () => {
+  // a 3×3 ring of 8 vertices around a missing centre, plus one filled square attached
+  const ring = () => {
+    const pts = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]];
+    return { nV: 8, ea: pts.map((_, i) => i), eb: pts.map((_, i) => (i + 1) % 8), faces: [] as any[] };
+  };
+  it('a potential difference is all gradient; a flow around a hole is all harmonic; around a face all curl', () => {
+    const K = ring(), phi = [0, 1, 4, 2, 7, 3, 5, 1];
+    const g = hodge(K, K.ea.map((a, e) => phi[K.eb[e]] - phi[a]));
+    expect(g.energy.gradient / g.energy.total).toBeCloseTo(1, 8);
+    const h = hodge(K, K.ea.map(() => 1));
+    expect(h.energy.harmonic / h.energy.total).toBeCloseTo(1, 8);
+    expect(betti1(K)).toBe(1);
+    const filled = { ...K, faces: [{ e: [0, 1, 2, 3, 4, 5, 6, 7], s: [1, 1, 1, 1, 1, 1, 1, 1] }] };
+    const c = hodge(filled, K.ea.map(() => 1));
+    expect(c.energy.curl / c.energy.total).toBeCloseTo(1, 8);
+    expect(betti1(filled)).toBe(0);
+  });
+  it('twisting the ring module in Bursts creates harmonic phase flow that persists, with no vortices', { timeout: 20000 }, () => {
+    const w = createWorld('bursts', {}, 1);
+    w.run(300);
+    const fs = w.res<FieldSet>('fields');
+    const before = (() => { const { K, flow } = phaseComplex(fs); return hodge(K, flow).energy; })();
+    expect(before.harmonic / before.total).toBeLessThan(0.05);
+    w.command('bursts.twist', { winding: 1 });
+    w.run(1500);
+    const { K, flow } = phaseComplex(fs), r = hodge(K, flow);
+    expect(betti1(K)).toBe(1);
+    expect(r.energy.harmonic / r.energy.total).toBeGreaterThan(0.5);
+    expect([...r.circulation].filter((c) => Math.abs(c) > Math.PI).length).toBe(0);
   });
 });

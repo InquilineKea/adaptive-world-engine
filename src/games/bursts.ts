@@ -190,12 +190,21 @@ export const burstsGame = registerGame<BurstsConfig>({
     world.setResource<BurstsState>('bursts', { tips, mouth, gateway, align: 0, alignSum: 0, ticks: 0, firing: 0, cur: 0, curAlign: 0, quiet: 0, bursts: [], total: 0, large: 0, largeAlign: 0 });
     world.addSystem({ name: 'bursts.synapse', order: -5, update: synapse });
     world.addSystem({ name: 'bursts.judge', order: 50, update: judge });
+    /** wind the phase of every ring-shaped module once around its hole: a rotating wave that coupling cannot unwind */
+    world.onCommand('bursts.twist', (p) => {
+      const f = world.res<FieldSet>('fields'), th = f.get('theta'), n = p?.winding ?? 1;
+      c.modules.forEach((m, i) => {
+        if (!m.hole) return;
+        for (let q = 0; q < th.length; q++) if (f.material[q] === zoneOf(i)) th[q] = n * Math.atan2(Math.floor(q / f.w) - f.h / 2 + 0.5 - m.y, (q % f.w) - f.w / 2 + 0.5 - m.x);
+      });
+    });
     /** a small push on the mouth: the same input ignites or dies depending on when it lands */
     world.onCommand('bursts.nudge', (p) => { world.res<FieldSet>('fields').get('u')[S(world).mouth] += p?.value ?? 1; });
   },
   metrics: ['bursts.firing', 'bursts.align', 'bursts.count', 'bursts.size'],
   interventions: [
     { id: 'nudge', label: 'Nudge the mouth', doc: 'Add 1 to u in the single mouth cell: one small input whose effect depends on when it lands.', command: { type: 'bursts.nudge', payload: { value: 1 } } },
+    { id: 'twist', label: 'Twist the ring', doc: 'Wind the ring module\'s phase once around its hole. The result is a rotating wave: topologically protected, visible as harmonic flow in the Hodge analysis.', command: { type: 'bursts.twist', payload: { winding: 1 } } },
     { id: 'critical', label: 'Margin → 0.05', doc: 'Bring the gateway almost to its Hopf point: bursts become frequent.', command: { type: 'scalar.set', payload: { name: 'margin', value: 0.05 } } },
     { id: 'damped', label: 'Margin → 0.5', doc: 'Move the gateway far below threshold.', command: { type: 'scalar.set', payload: { name: 'margin', value: 0.5 } } },
     { id: 'cut', label: 'Bridge → 0.3', doc: 'Weaken every link.', command: { type: 'scalar.set', payload: { name: 'bridge', value: 0.3 } } },

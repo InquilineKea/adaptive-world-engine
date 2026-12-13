@@ -359,6 +359,26 @@ export function symmetricEigen(A: ArrayLike<number>, n: number, wantVectors = fa
 // ---------------------------------------------------------------------------
 // Koopman spectrum by Hankel dynamic mode decomposition
 // ---------------------------------------------------------------------------
+/** Complex roots of z^d − c[0] z^(d−1) − … − c[d−1] (Durand–Kerner). */
+export function monicRoots(c: ArrayLike<number>): { re: Float64Array; im: Float64Array } {
+  const d = c.length, zr = new Float64Array(d), zi = new Float64Array(d);
+  for (let k = 0; k < d; k++) { zr[k] = 0.9 * Math.cos(0.4 + (2 * Math.PI * k) / d); zi[k] = 0.9 * Math.sin(0.4 + (2 * Math.PI * k) / d); }
+  for (let it = 0; it < 500; it++) {
+    let move = 0;
+    for (let k = 0; k < d; k++) {
+      let pr = 1, pi = 0;
+      for (let j = 0; j < d; j++) { const r = pr * zr[k] - pi * zi[k] - c[j], i2 = pr * zi[k] + pi * zr[k]; pr = r; pi = i2; }
+      let qr = 1, qi = 0;
+      for (let j = 0; j < d; j++) if (j !== k) { const ar = zr[k] - zr[j], ai = zi[k] - zi[j]; const r = qr * ar - qi * ai; qi = qr * ai + qi * ar; qr = r; }
+      const den = qr * qr + qi * qi || 1e-300, dr = (pr * qr + pi * qi) / den, di = (pi * qr - pr * qi) / den;
+      zr[k] -= dr; zi[k] -= di;
+      move += Math.abs(dr) + Math.abs(di);
+    }
+    if (move < 1e-13) break;
+  }
+  return { re: zr, im: zi };
+}
+
 export interface KoopmanMode { re: number; im: number; modulus: number; /** cycles per unit time */ freq: number; /** e-folding rate per unit time (negative = decaying) */ growth: number }
 /**
  * Hankel DMD of one observable: delay-embed the series in `order` dimensions and fit the best
@@ -394,22 +414,7 @@ export function hankelDMD(v: ArrayLike<number>, dt: number, order = 8): { modes:
   for (let k = d - 1; k >= 0; k--) { for (let j = k + 1; j < d; j++) c[k] -= G[k * d + j] * c[j]; c[k] /= G[k * d + k]; }
   let err = 0, tot = 0;
   for (let t = d; t < n; t++) { let p = 0; for (let j = 0; j < d; j++) p += c[j] * x[t - 1 - j]; err += (x[t] - p) ** 2; tot += x[t] * x[t]; }
-  // roots of z^d − c0 z^(d−1) − … − c(d−1) by Durand–Kerner
-  const zr = new Float64Array(d), zi = new Float64Array(d);
-  for (let k = 0; k < d; k++) { zr[k] = 0.9 * Math.cos(0.4 + (2 * Math.PI * k) / d); zi[k] = 0.9 * Math.sin(0.4 + (2 * Math.PI * k) / d); }
-  for (let it = 0; it < 500; it++) {
-    let move = 0;
-    for (let k = 0; k < d; k++) {
-      let pr = 1, pi = 0;
-      for (let j = 0; j < d; j++) { const r = pr * zr[k] - pi * zi[k] - c[j], i2 = pr * zi[k] + pi * zr[k]; pr = r; pi = i2; }
-      let qr = 1, qi = 0;
-      for (let j = 0; j < d; j++) if (j !== k) { const ar = zr[k] - zr[j], ai = zi[k] - zi[j]; const r = qr * ar - qi * ai; qi = qr * ai + qi * ar; qr = r; }
-      const den = qr * qr + qi * qi || 1e-300, dr = (pr * qr + pi * qi) / den, di = (pi * qr - pr * qi) / den;
-      zr[k] -= dr; zi[k] -= di;
-      move += Math.abs(dr) + Math.abs(di);
-    }
-    if (move < 1e-13) break;
-  }
+  const { re: zr, im: zi } = monicRoots(c);
   const modes: KoopmanMode[] = [];
   for (let k = 0; k < d; k++) {
     const m = Math.hypot(zr[k], zi[k]);

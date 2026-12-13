@@ -58,9 +58,11 @@ function lowModes(n: number, start: Int32Array, adj: Int32Array): { values: [num
   return { values: [ray(V[0]), ray(V[1])], v1: V[0], v2: V[1] };
 }
 
-export function tissueGeometry(world: World): TissueGeometry {
+/** The living cell bond graph in local indices: CSR adjacency (sorted), edge list and connected pieces. */
+export interface BondGraph { n: number; cells: ArrayLike<number>; ea: number[]; eb: number[]; start: Int32Array; adj: Int32Array; pieces: number[][] }
+export function bondGraph(world: World): BondGraph {
   const bonds = world.res<Bonds>('bonds'), cells = world.query(Cell);
-  const N = world.nextId, local = new Int32Array(N).fill(-1);
+  const local = new Int32Array(world.nextId).fill(-1);
   for (let i = 0; i < cells.length; i++) local[cells[i]] = i;
   const n = cells.length, deg = new Int32Array(n + 1);
   const ea: number[] = [], eb: number[] = [];
@@ -74,7 +76,6 @@ export function tissueGeometry(world: World): TissueGeometry {
   const adj = new Int32Array(ea.length * 2), cur = start.slice(0, n);
   for (let k = 0; k < ea.length; k++) { adj[cur[ea[k]]++] = eb[k]; adj[cur[eb[k]]++] = ea[k]; }
   for (let i = 0; i < n; i++) adj.subarray(start[i], start[i + 1]).sort();
-  // pieces
   const comp = new Int32Array(n).fill(-1), pieces: number[][] = [];
   for (let s = 0; s < n; s++) {
     if (comp[s] >= 0) continue;
@@ -83,6 +84,11 @@ export function tissueGeometry(world: World): TissueGeometry {
     for (let h = 0; h < list.length; h++) for (let k = start[list[h]]; k < start[list[h] + 1]; k++) if (comp[adj[k]] < 0) { comp[adj[k]] = pieces.length; list.push(adj[k]); }
     pieces.push(list);
   }
+  return { n, cells, ea, eb, start, adj, pieces };
+}
+
+export function tissueGeometry(world: World): TissueGeometry {
+  const { n, cells, ea, eb, start, adj, pieces } = bondGraph(world), N = world.nextId;
   const g: TissueGeometry = { cells: n, edges: ea.length, b0: pieces.length, b1: ea.length - n + pieces.length, mode1: new Float32Array(N).fill(0.5), mode2: new Float32Array(N).fill(0.5), curvature: new Float32Array(N), curvatureRange: [0, 0], meanCurvature: 0, gap: 0, largest: 0 };
   const idx = new Int32Array(n);
   for (const list of pieces) {
