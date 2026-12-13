@@ -81,9 +81,9 @@ export function bondPercolation(n: number, ea: ArrayLike<number>, eb: ArrayLike<
     for (let s = 0; s <= steps; s++) {
       const want = Math.round((s / steps) * E);
       for (; added < want; added++) { const r = d.union(ea[order[added]], eb[order[added]]); if (d.size[r] > big) big = d.size[r]; }
-      let sec = 0;
-      const bigRoot = big;
-      for (let i = 0; i < n; i++) if (d.parent[i] === i && d.size[i] > sec && d.size[i] < bigRoot) sec = d.size[i];
+      // the largest of the remaining pieces, which may tie with the largest
+      let sec = 0, seenBig = false;
+      for (let i = 0; i < n; i++) if (d.parent[i] === i) { const z = d.size[i]; if (z === big && !seenBig) seenBig = true; else if (z > sec) sec = z; }
       largest[s] += big / n / trials; second[s] += sec / n / trials;
     }
   }
@@ -109,6 +109,9 @@ registerAnalysis({
       const name = fs.fields.has(params.field) ? params.field : fs.names()[0], f = fs.fields.get(name)!;
       const r = sitePercolation(f, fs.w, fs.h, (k) => fs.material[k] !== 1);
       if (!r.sites) return { values: [], note: 'no open sites' };
+      let lo = Infinity, hi = -Infinity;
+      for (let k = 0; k < f.length; k++) if (fs.material[k] !== 1) { if (f[k] < lo) lo = f[k]; if (f[k] > hi) hi = f[k]; }
+      if (!(hi > lo)) return { values: [{ label: 'open sites', value: r.sites }], note: `${name} has the same value (${lo}) at every open site, so there is no order in which to fill them` };
       let peak = 0;
       for (let i = 1; i < r.p.length; i++) if (r.meanFinite[i] > r.meanFinite[peak]) peak = i;
       return {

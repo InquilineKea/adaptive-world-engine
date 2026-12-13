@@ -18,7 +18,7 @@ export interface AnalysisResult {
   /** headline numbers */
   values: { label: string; value: number; unit?: string }[];
   /** optional curves for plotting */
-  curves?: { label: string; x: number[]; y: number[]; xLabel?: string; yLabel?: string }[];
+  curves?: { label: string; x: number[]; y: number[]; xLabel?: string; yLabel?: string; ref?: { label: string; y: number[] } }[];
   /** optional node-link flows */
   flows?: { from: string; to: string; total: number }[];
   note?: string;
@@ -27,7 +27,7 @@ export interface Analysis {
   id: string;
   label: string;
   doc: string;
-  params?: { key: string; label: string; default: any; options?: string[] }[];
+  params?: { key: string; label: string; default: any; options?: string[]; only?: 'tissue' | 'field' }[];
   applies?(world: World): boolean;
   run(ctx: AnalysisCtx): AnalysisResult;
 }

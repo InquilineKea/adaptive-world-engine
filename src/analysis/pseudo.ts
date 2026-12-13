@@ -87,7 +87,7 @@ export function nonNormality(A: ArrayLike<number>, n: number, steps = 60): NonNo
 }
 
 /** Least-squares linear map advancing standardised metric vectors one sample: X₊ ≈ A X. */
-export function fitLinearMap(series: number[][]): { A: Float64Array; n: number; error: number } | null {
+export function fitLinearMap(series: number[][]): { A: Float64Array; n: number; error: number; used: number[] } | null {
   const n = series.length, T = Math.min(...series.map((s) => s.length));
   if (n < 2 || T < 4 * n + 8) return null;
   const X = series.map((s) => { const v = s.slice(s.length - T); const m = v.reduce((a, x) => a + x, 0) / T, sd = Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / T); return sd > 1e-12 ? v.map((x) => (x - m) / sd) : null; });
@@ -100,7 +100,7 @@ export function fitLinearMap(series: number[][]): { A: Float64Array; n: number; 
   for (let i = 0; i < d; i++) for (let j = 0; j < d; j++) { let s = 0; for (let q = 0; q < d; q++) { let cv = 0; for (let k = 0; k < d; k++) cv += C[i * d + k] * e.vectors[q][k]; s += (cv * e.vectors[q][j]) / (e.values[q] + ridge); } A[i * d + j] = s; }
   let err = 0, tot = 0;
   for (let t = 0; t + 1 < T; t++) for (let i = 0; i < d; i++) { let p = 0; for (let j = 0; j < d; j++) p += A[i * d + j] * keep[j][t]; err += (keep[i][t + 1] - p) ** 2; tot += keep[i][t + 1] ** 2; }
-  return { A, n: d, error: tot ? Math.sqrt(err / tot) : 0 };
+  return { A, n: d, error: tot ? Math.sqrt(err / tot) : 0, used: X.map((v, i) => (v ? i : -1)).filter((i) => i >= 0) };
 }
 
 registerAnalysis({
@@ -126,10 +126,9 @@ registerAnalysis({
       ],
       curves: [
         { label: 'transient growth ‖Aᵏ‖', x: r.powers.map((_, k) => k), y: r.powers, xLabel: 'steps', yLabel: 'norm' },
-        { label: 'ε-pseudospectral radius', x: r.eps, y: r.radius, xLabel: 'ε', yLabel: 'radius' },
-        { label: 'ρ(A) + ε (what a normal map would give)', x: r.eps, y: r.eps.map((e) => r.spectralRadius + e) },
+        { label: 'ε-pseudospectral radius', x: r.eps, y: r.radius, xLabel: 'ε', yLabel: 'radius', ref: { label: 'ρ(A) + ε (what a normal map would give)', y: r.eps.map((e) => r.spectralRadius + e) } },
       ],
-      note: `fitted to: ${ids.map((k) => metricById(k)?.label ?? k).join(', ')}`,
+      note: `fitted to: ${fit.used.map((i) => ids[i]).map((k) => metricById(k)?.label ?? k).join(', ')}`,
     };
   },
 });

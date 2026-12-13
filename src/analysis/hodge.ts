@@ -122,8 +122,8 @@ registerAnalysis({
   label: 'Hodge decomposition',
   doc: 'Splits a flow on the world\'s network into three orthogonal parts: gradient (driven by a potential), curl (circulating around small faces) and harmonic (circulating around holes). In oscillator worlds the flow is the phase difference between neighbours: curl counts phase vortices and the harmonic part is phase winding around a ring. In tissue the flow along each bond is carrier × difference of potential between the two cells (default: morphogen m1 moved by voltage) on the largest body, with triangles of mutually bonded cells as faces.',
   params: [
-    { key: 'potential', label: 'potential (tissue)', default: 'voltage', options: [...CHANNELS] },
-    { key: 'carrier', label: 'carrier (tissue)', default: 'm1', options: ['m1', 'm0', 'm2', 'voltage', 'none'] },
+    { key: 'potential', label: 'potential', default: 'voltage', options: [...CHANNELS], only: 'tissue' },
+    { key: 'carrier', label: 'carrier', default: 'm1', options: ['m1', 'm0', 'm2', 'voltage', 'none'], only: 'tissue' },
   ],
   applies: (w) => !!w.tryRes('bonds') || !!w.tryRes<FieldSet>('fields')?.fields.has('theta'),
   run({ world, params }) {
@@ -137,6 +137,7 @@ registerAnalysis({
       const { K, flow } = phaseComplex(fs);
       if (K.ea.length < 4) return { values: [], note: 'no oscillating cells' };
       const r = hodge(K, flow);
+      if (!(r.energy.total > 1e-20)) return { values: [{ label: 'oscillating cells', value: K.nV }], note: 'no flow: every oscillator has the same phase' };
       let plus = 0, minus = 0;
       for (const c of r.circulation) if (c > Math.PI) plus++; else if (c < -Math.PI) minus++;
       return {
@@ -177,6 +178,7 @@ registerAnalysis({
       faces.push({ e: [edgeId.get(a * n + b)!, edgeId.get(b * n + c)!, ac], s: [1, 1, -1] });
     }
     const K: Complex = { nV: n, ea, eb, faces }, r = hodge(K, Float64Array.from(flow));
+    if (!(r.energy.total > 1e-20)) return { values: [{ label: 'cells in the largest body', value: n }, { label: 'bonds', value: ea.length }], note: 'no flow: the chosen potential is the same in every cell (or the carrier is absent), so there is nothing to decompose' };
     return {
       values: [
         { label: 'cells in the largest body', value: n },

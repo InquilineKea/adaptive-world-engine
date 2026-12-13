@@ -43,7 +43,8 @@ registerEditor({
     if (!an.some((a) => a.id === S.analysis)) S.analysis = an[0].id;
     const A = an.find((a) => a.id === S.analysis)!;
     const fs = w.tryRes<FieldSet>('fields');
-    const paramCtl = (p: { key: string; label: string; default: any; options?: string[] }) => {
+    const paramCtl = (p: { key: string; label: string; default: any; options?: string[]; only?: 'tissue' | 'field' }) => {
+      if (p.only && (p.only === 'field') !== !!fs) return null;
       if (p.key === 'field' && !fs) { delete S.params.field; return null; } // tissue worlds have no named fields
       const opts = p.options ?? (p.key === 'metric' ? metrics.map((m) => m.id) : p.key === 'field' && fs ? fs.names() : null);
       if (S.params[p.key] === undefined || (opts && !opts.includes(S.params[p.key]))) S.params[p.key] = opts ? (p.key === 'metric' ? S.metric : opts[0]) : p.default;
@@ -52,7 +53,7 @@ registerEditor({
     };
     const res = S.result && S.result.id === A.id ? S.result : null;
     const curveCanvases = (res?.r.curves ?? []).map(() => plotCanvas(130));
-    requestAnimationFrame(() => (res?.r.curves ?? []).forEach((c, i) => plot(curveCanvases[i], [{ label: c.label, x: c.x, y: c.y }], { xLabel: c.xLabel, zero: true })));
+    requestAnimationFrame(() => (res?.r.curves ?? []).forEach((c, i) => plot(curveCanvases[i], [{ label: c.label, x: c.x, y: c.y }, ...(c.ref ? [{ label: c.ref.label, x: c.x, y: c.ref.y }] : [])], { xLabel: c.xLabel, zero: true })));
     put(out,
       section('Interventions',
         h('p', { class: 'note' }, 'Applied to the live world now. Marked on the strip chart and stored with the run.'),
