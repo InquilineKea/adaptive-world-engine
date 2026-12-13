@@ -135,6 +135,21 @@ describe('planarian', () => {
     expect(q.heads.length).toBe(1);
     expect(q.tails.length).toBeGreaterThanOrEqual(1);
   }, 40000);
+  it('a two-headed worm stays two-headed when both heads are cut off in plain water, twice', () => {
+    const w = grown();
+    cut(w, 'both-ends'); cut(w, 'octanol');
+    w.run(3000);
+    for (let k = 0; k < 2; k++) {
+      cut(w, 'both-heads');
+      w.run(300);
+      expect(axisReport(w).heads).toBe(0);
+      w.run(2700);
+      const p = pieceReport(w).reduce((a, b) => (b.cells > a.cells ? b : a));
+      expect(Math.min(...p.heads)).toBeLessThan(-3);
+      expect(Math.max(...p.heads)).toBeGreaterThan(3);
+      expect(p.tails.length).toBe(0);
+    }
+  }, 60000);
   it('is deterministic and survives a snapshot round trip', () => {
     const a = createWorld('planaria', {}, 3), b = createWorld('planaria', {}, 3);
     a.run(150); b.run(150);

@@ -64,21 +64,22 @@ export function nonNormality(A: ArrayLike<number>, n: number, steps = 60): NonNo
     if (s > peakGrowth) { peakGrowth = s; peakStep = k; }
     if (!Number.isFinite(s) || s > 1e12) break;
   }
-  // ε-pseudospectral radius by bisection along 48 rays
+  // ε-pseudospectral radius along 48 rays
   const Mr = new Float64Array(n * n), Mi = new Float64Array(n * n);
   const smin = (zr: number, zi: number) => { for (let i = 0; i < n * n; i++) { Mr[i] = -Ar[i]; Mi[i] = 0; } for (let i = 0; i < n; i++) { Mr[i * n + i] += zr; Mi[i * n + i] = zi; } return singularRange(Mr, Mi, n).min; };
   const eps = [0.01, 0.02, 0.05, 0.1, 0.2], radius = eps.map((e) => {
     let best = rho;
     for (let a = 0; a < 48; a++) {
       const cs = Math.cos((a * Math.PI) / 24), sn = Math.sin((a * Math.PI) / 24);
-      let lo = 0, hi = norm + e; // σmin(z − A) ≥ |z| − ‖A‖, so the set lies inside |z| ≤ ‖A‖ + ε
-      if (smin(hi * cs, hi * sn) <= e) { best = Math.max(best, hi); continue; }
-      // find the outermost crossing: scan inward, then bisect
-      let r = hi, found = false;
-      for (let s = 1; s <= 40; s++) { const t = hi * (1 - s / 40); if (smin(t * cs, t * sn) <= e) { lo = t; hi = r; found = true; break; } r = t; }
-      if (!found) continue;
-      for (let it = 0; it < 30; it++) { const mid = 0.5 * (lo + hi); if (smin(mid * cs, mid * sn) <= e) lo = mid; else hi = mid; }
-      best = Math.max(best, lo);
+      // σmin(z − A) ≥ |z| − ‖A‖, so the set lies inside |z| ≤ ‖A‖ + ε. σmin is 1-Lipschitz in z,
+      // so walking inward by σmin − ε can never step over the set: it lands on its outer edge.
+      let t = norm + e;
+      for (let it = 0; it < 400 && t > best; it++) {
+        const gap = smin(t * cs, t * sn) - e;
+        if (gap <= 1e-9) break;
+        t -= gap;
+      }
+      if (t > best) best = t;
     }
     return best;
   });
