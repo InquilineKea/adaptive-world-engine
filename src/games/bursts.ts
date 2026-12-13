@@ -51,8 +51,12 @@ export interface BurstsState {
   cur: number;
   curAlign: number;
   quiet: number;
+  /** the most recent 400 bursts */
   bursts: Burst[];
   total: number;
+  /** whole-run count of bursts that swept at least half the gateway, and their summed onset alignment */
+  large: number;
+  largeAlign: number;
 }
 const GATE = 2, LINK = 3;
 const zoneOf = (i: number) => 10 + i;
@@ -71,11 +75,11 @@ function synapse(world: World, dt: number): void {
 function judge(world: World, dt: number): void {
   const fs = world.res<FieldSet>('fields');
   const st = world.res<BurstsState>('bursts');
-  const theta = fs.get('theta'), u = fs.get('u'), prev = fs.get('prev'), M = fs.material;
-  let firing = 0;
+  const theta = fs.get('theta'), u = fs.get('u'), prev = fs.get('prev'), fired = fs.get('fired'), M = fs.material;
+  let firing = 0, fresh = 0;
   for (let k = 0; k < u.length; k++) {
     if (M[k] !== GATE) continue;
-    if (prev[k] < 1 && u[k] >= 1) firing++;
+    if (prev[k] < 1 && u[k] >= 1) { firing++; if (!fired[k]) { fired[k] = 1; fresh++; } }
     prev[k] = u[k];
   }
   st.firing = firing;
@@ -84,7 +88,7 @@ function judge(world: World, dt: number): void {
   st.ticks++;
   if (firing) {
     if (!st.cur) st.curAlign = st.align;
-    st.cur += firing;
+    st.cur += fresh; // distinct cells, so a burst's size is a true share of the gateway
     st.quiet = 0;
   } else if (st.cur) {
     st.quiet += dt;
@@ -93,15 +97,15 @@ function judge(world: World, dt: number): void {
       st.bursts.push(b);
       if (st.bursts.length > 400) st.bursts.shift();
       st.total++;
+      if (b.size >= 0.5) { st.large++; st.largeAlign += b.align; }
       st.cur = 0;
+      fired.fill(0);
       world.events.emit('burst', b);
     }
   }
 }
 
 const S = (w: World) => w.res<BurstsState>('bursts');
-/** bursts that swept at least half the gateway */
-const big = (s: BurstsState) => s.bursts.filter((b) => b.size >= 0.5);
 const R = (id: string, label: string, fn: (s: BurstsState) => number) => registerMetric({ id, label, plugin: 'bursts', fn: (w) => fn(S(w)) });
 R('bursts.firing', 'gateway cells firing', (s) => s.firing / s.gateway);
 R('bursts.align', 'phase alignment at the mouth', (s) => s.align);
@@ -133,6 +137,7 @@ export const burstsGame = registerGame<BurstsConfig>({
   view: 'field',
   layers: [{ field: 'theta', color: [1, 1, 1], gain: 1, mode: 'phase' }, { field: 'u', color: [1, 0.85, 0.55], gain: 0.9 }, { field: 'v', color: [0.1, 0.35, 0.6], gain: 0.5 }],
   dt: 0.2,
+  scalarRanges: { margin: [-0.2, 0.8], bridge: [0, 6], gain: [0, 5] },
   defaultConfig: { size: 64, modules: TWO, margin: 0.15, bridge: 1, gain: 1.6, noise: 0.03, gatewayR: 11, spread: 0.5 },
   presets: {
     'critical bridge': {},
@@ -145,7 +150,7 @@ export const burstsGame = registerGame<BurstsConfig>({
   create(world, c) {
     const fs = new FieldSet(c.size, c.size, 1, false);
     const theta = fs.add('theta'), omega = fs.add('omega'), exc = fs.add('exc'), k = fs.add('k'), u = fs.add('u'), v = fs.add('v');
-    fs.add('prev');
+    fs.add('prev'); fs.add('fired');
     fs.material.fill(1);
     const rng = world.rng('worldgen');
     const W = fs.w, at = (x: number, y: number) => fs.iy(y) * W + fs.ix(x);
@@ -182,7 +187,7 @@ export const burstsGame = registerGame<BurstsConfig>({
     Object.assign(fs.scalars, { gain: c.gain, margin: c.margin, bridge: c.bridge });
     world.use(lawsPlugin, { fields: fs, spec: burstLaws(c) });
     world.plugins.push('bursts');
-    world.setResource<BurstsState>('bursts', { tips, mouth, gateway, align: 0, alignSum: 0, ticks: 0, firing: 0, cur: 0, curAlign: 0, quiet: 0, bursts: [], total: 0 });
+    world.setResource<BurstsState>('bursts', { tips, mouth, gateway, align: 0, alignSum: 0, ticks: 0, firing: 0, cur: 0, curAlign: 0, quiet: 0, bursts: [], total: 0, large: 0, largeAlign: 0 });
     world.addSystem({ name: 'bursts.synapse', order: -5, update: synapse });
     world.addSystem({ name: 'bursts.judge', order: 50, update: judge });
     /** a small push on the mouth: the same input ignites or dies depending on when it lands */
@@ -194,14 +199,14 @@ export const burstsGame = registerGame<BurstsConfig>({
     { id: 'critical', label: 'Margin → 0.05', doc: 'Bring the gateway almost to its Hopf point: bursts become frequent.', command: { type: 'scalar.set', payload: { name: 'margin', value: 0.05 } } },
     { id: 'damped', label: 'Margin → 0.5', doc: 'Move the gateway far below threshold.', command: { type: 'scalar.set', payload: { name: 'margin', value: 0.5 } } },
     { id: 'cut', label: 'Bridge → 0.3', doc: 'Weaken every link.', command: { type: 'scalar.set', payload: { name: 'bridge', value: 0.3 } } },
-    { id: 'dense', label: 'Bridge → 4', doc: 'Strong links: the mouth is driven hard every cycle, and in the measured runs the gateway stops igniting as a whole.', command: { type: 'scalar.set', payload: { name: 'bridge', value: 4 } } },
+    { id: 'dense', label: 'Bridge → 4', doc: 'Strong links: the mouth is driven hard every cycle. In the measured runs the gateway ignited once at the start and then stopped igniting as a whole.', command: { type: 'scalar.set', payload: { name: 'bridge', value: 4 } } },
   ],
   status(world) {
-    const s = S(world), b = big(s);
+    const s = S(world), last = s.bursts[s.bursts.length - 1]?.size;
     return [
       { label: 'alignment', value: s.align.toFixed(2) },
-      { label: 'bursts', value: `${b.length} large / ${s.total}` },
-      { label: 'last', value: s.bursts.length ? `${(100 * s.bursts[s.bursts.length - 1].size).toFixed(0)}% of gateway` : '–' },
+      { label: 'bursts', value: `${s.large} large / ${s.total}` },
+      { label: 'last', value: last === undefined ? '–' : `${last < 0.01 ? '<1' : (100 * last).toFixed(0)}% of gateway` },
     ];
   },
 });
@@ -231,22 +236,21 @@ registerAnalysis({
     const fs = world.res<FieldSet>('fields'), s = S(world), c = world.meta.config as BurstsConfig;
     const zones = [...c.modules.map((_, i) => ({ label: `module ${i + 1}`, zone: zoneOf(i) })), { label: 'gateway', zone: GATE }];
     const spectra = zones.map((z) => ({ ...z, ...zoneSpectrum(fs, z.zone) }));
-    const b = big(s), mean = (v: number[]) => (v.length ? v.reduce((a, x) => a + x, 0) / v.length : 0);
     const sizes = s.bursts.map((x) => x.size).sort((p, q) => q - p);
     return {
       values: [
         ...spectra.map((z) => ({ label: `${z.label}: cells`, value: z.n })),
         ...spectra.map((z) => ({ label: `${z.label}: spectral gap λ₁`, value: z.values[1] ?? 0 })),
-        { label: 'bursts recorded', value: s.bursts.length },
-        { label: 'large bursts (≥ half the gateway)', value: b.length },
-        { label: 'alignment when large bursts began', value: mean(b.map((x) => x.align)) },
+        { label: 'bursts so far', value: s.total },
+        { label: 'large bursts (≥ half the gateway)', value: s.large },
+        ...(s.large ? [{ label: 'alignment when large bursts began', value: s.largeAlign / s.large }] : []),
         { label: 'alignment averaged over the run', value: s.ticks ? s.alignSum / s.ticks : 0 },
       ],
       curves: [
         ...spectra.map((z) => ({ label: `Laplacian modes, ${z.label}`, x: z.values.map((_, i) => i), y: z.values, xLabel: 'mode', yLabel: 'eigenvalue' })),
-        { label: 'burst size by rank', x: sizes.map((_, i) => i + 1), y: sizes, xLabel: 'rank', yLabel: 'share of gateway' },
+        { label: `burst size by rank (last ${s.bursts.length})`, x: sizes.map((_, i) => i + 1), y: sizes, xLabel: 'rank', yLabel: 'share of gateway' },
       ],
-      note: b.length ? undefined : 'no large burst recorded yet: let it run, or move the margin towards 0',
+      note: s.large ? undefined : 'no large burst recorded yet: let it run, or move the margin towards 0',
     };
   },
 });

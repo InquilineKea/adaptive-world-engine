@@ -44,6 +44,7 @@ registerEditor({
     const A = an.find((a) => a.id === S.analysis)!;
     const fs = w.tryRes<FieldSet>('fields');
     const paramCtl = (p: { key: string; label: string; default: any; options?: string[] }) => {
+      if (p.key === 'field' && !fs) { delete S.params.field; return null; } // tissue worlds have no named fields
       const opts = p.options ?? (p.key === 'metric' ? metrics.map((m) => m.id) : p.key === 'field' && fs ? fs.names() : null);
       if (S.params[p.key] === undefined || (opts && !opts.includes(S.params[p.key]))) S.params[p.key] = opts ? (p.key === 'metric' ? S.metric : opts[0]) : p.default;
       if (opts) return field(p.label, select(opts.map((o) => [o, metricById(o)?.label ?? o] as [string, string]), S.params[p.key], (v) => (S.params[p.key] = v)));
@@ -84,7 +85,7 @@ registerEditor({
       section('Analysis plugins',
         field('analysis', select(an.map((a) => [a.id, a.label] as [string, string]), S.analysis, (v) => { S.analysis = v; app.rebuildEditor(); })),
         h('p', { class: 'note' }, A.doc),
-        (A.params ?? []).filter((p) => !['command'].includes(p.key)).map(paramCtl),
+        (A.params ?? []).filter((p) => !['command'].includes(p.key)).map(paramCtl).filter((x): x is HTMLElement => !!x),
         button('compute', () => {
           try {
             const r = A.run({ world: app.world, fork: () => createWorldFork(app), series: app.run.series, params: { ...S.params, command: iv()?.command } });

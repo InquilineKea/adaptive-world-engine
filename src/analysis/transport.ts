@@ -101,6 +101,7 @@ registerAnalysis({
       base.run(every); pert.run(every);
       const a = worldDensity(base, params.field), b = worldDensity(pert, params.field);
       if (!a || !b) return { values: [], note: 'nothing to compare in this world' };
+      if (!a.mass || !b.mass) return { values: [], note: 'this field has no positive mass in one of the twins, so there is no distribution to compare; choose another field' };
       last = divergences(b.p, a.p);
       massRatio = a.mass ? b.mass / a.mass : 0;
       t.push(i * every * world.dt); W.push(sinkhornDistance(a, b, 2, 60)); JS.push(last.js);

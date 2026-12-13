@@ -32,7 +32,7 @@ registerEditor({
         select(operatorTypes().map((t) => [t.type, `${t.symbol}  ${t.label}`] as [string, string]), addType, (v) => (addType = v)),
         button('+ add operator', () => { let id = addType, n = 2; while (spec.operators.some((o) => o.id === id)) id = `${addType} ${n++}`; const d = defaultSpec(addType, id); for (const p of operatorType(addType)!.params) if (p.kind === 'field' && !fields.includes(String(d.params[p.key]))) d.params[p.key] = fields[0]; spec.operators.push(d); apply(true); }, 'mini')),
       section('Integration', field('substeps per tick (minimum)', num(spec.substeps ?? 1, (v) => { spec.substeps = Math.max(1, Math.round(v)); apply(); }, { min: 1, step: 1 })), h('p', { class: 'note stepinfo' })),
-      section('Global scalars', Object.keys(fs.scalars).length ? Object.keys(fs.scalars).map((k) => field(k, slider(fs.scalars[k], 0, Math.max(1, fs.scalars[k] * 4), (v) => app.command('scalar.set', { name: k, value: v })))) : h('p', { class: 'note' }, 'none defined'),
+      section('Global scalars', Object.keys(fs.scalars).length ? Object.keys(fs.scalars).map((k) => field(k, slider(fs.scalars[k], app.game.scalarRanges?.[k]?.[0] ?? Math.min(0, fs.scalars[k] * 4), app.game.scalarRanges?.[k]?.[1] ?? Math.max(1, fs.scalars[k] * 4), (v) => app.command('scalar.set', { name: k, value: v })))) : h('p', { class: 'note' }, 'none defined'),
         h('p', { class: 'note' }, `Expressions may use: ${['x', 'y', 't', 'zone', ...fields, ...Object.keys(fs.scalars)].join(', ')}; functions sin cos tanh exp log sqrt abs min max pow step gauss clamp mix smoothstep; comparisons and  c ? a : b.`)),
     );
     return out;

@@ -87,12 +87,14 @@ export function tissueGeometry(world: World): TissueGeometry {
   const idx = new Int32Array(n);
   for (const list of pieces) {
     const m = list.length;
+    const lead = m > g.largest;
+    if (lead) { g.largest = m; g.gap = m === 2 ? 2 : 0; }
     if (m < 3) continue;
     list.forEach((q, i) => (idx[q] = i));
     const st = new Int32Array(m + 1), ad: number[] = [];
     list.forEach((q, i) => { for (let k = start[q]; k < start[q + 1]; k++) ad.push(idx[adj[k]]); st[i + 1] = ad.length; });
     const r = lowModes(m, st, Int32Array.from(ad));
-    if (m > g.largest) { g.largest = m; g.gap = r.values[0]; }
+    if (lead) g.gap = r.values[0];
     [r.v1, r.v2].forEach((v, which) => {
       let lo = Infinity, hi = -Infinity, big = 0;
       for (let i = 0; i < m; i++) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; if (Math.abs(v[i]) > Math.abs(v[big])) big = i; }

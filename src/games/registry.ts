@@ -31,6 +31,8 @@ export interface GameDef<C = any> {
   layers?: FieldLayer[];
   dt: number;
   defaultConfig: C;
+  /** slider ranges for global scalars that need something other than 0..4× their value */
+  scalarRanges?: Record<string, [number, number]>;
   /** named reproducible configurations */
   presets?: Record<string, Partial<C>>;
   create(world: World, config: C): void;
