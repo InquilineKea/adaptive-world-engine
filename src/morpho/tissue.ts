@@ -493,7 +493,8 @@ export const tissuePlugin: Plugin<TissueOptions> = registerPlugin({
     world.onCommand('tissue.ablate', (p) => {
       const C = world.view(Cell);
       let n = 0;
-      for (const e of world.query(Cell)) if (C.type[e] === p.type) { removeCell(world, e, 'cut'); n++; }
+      const types: number[] = p.types ?? [p.type];
+      for (const e of world.query(Cell)) if (types.includes(C.type[e])) { removeCell(world, e, 'cut'); n++; }
       world.events.emit('tissue:cut', { removed: n });
     });
     /** paint a cell channel (v, m0, m1, m2, energy) inside a region */
