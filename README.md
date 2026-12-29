@@ -1,5 +1,7 @@
 # Adaptive World Engine
 
+[**Open the engine**](https://inquilinekea.github.io/adaptive-world-engine/)
+
 A browser-based engine and scientific instrument for building worlds out of rules: alternative
 physics, artificial life, morphogenesis, evolving agents and mathematical puzzles. One deterministic
 kernel; games are small recipes on top of it.
