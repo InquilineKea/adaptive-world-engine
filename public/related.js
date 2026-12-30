@@ -156,3 +156,6 @@
   }
   void HERE;
 })();
+
+/* Unified search: independent of the generated related-project list. */
+(function(){function add(){if(document.querySelector('a[href*="thealexkchen.github.io/network-search.html"]'))return;let a=document.createElement('a');a.href='https://thealexkchen.github.io/network-search.html';a.id='alex-network-search-button';a.textContent='⌕ Network search';a.setAttribute('aria-label','Search both GitHub Pages networks');a.style.cssText='position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:9000;padding:9px 13px;background:#086b73;color:#fff;border:1px solid #d5f4ed;border-radius:999px;box-shadow:0 2px 9px #0004;font:600 14px/1.2 system-ui,sans-serif;text-decoration:none';document.body.append(a)}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',add,{once:true});else add()})();
